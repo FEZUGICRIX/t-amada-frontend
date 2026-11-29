@@ -38,6 +38,10 @@ export type SearchHotelsParams = {
   hasFreeCancellation?: boolean
   minPrice?: number
   maxPrice?: number
+  adultsCount?: number
+  childrenCount?: number
+  infantsCount?: number
+  guestsCount?: number
 }
 
 export type GetHotelRoomsParams = {

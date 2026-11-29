@@ -1,21 +1,35 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { flightSearchQueryOptions } from '@/entities/flight'
 import TripSearchForm from '@/features/trip-search/TripSearchForm'
+import {
+  saveTripSearchToSession,
+  toFlightsRouteSearch,
+  toOutboundFlightSearchParams,
+  toReturnFlightSearchParams,
+} from '@/features/trip-search/tripSearchParams'
 import SiteFooter from '@/shared/SiteFooter'
 
 function TripSearchPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   return (
     <div className="flex min-h-[calc(100dvh-62px)] flex-col md:min-h-[calc(100dvh-70px)] lg:min-h-[calc(100dvh-76px)]">
       <TripSearchForm
         onSearch={(search) => {
-          sessionStorage.setItem('trip-search', JSON.stringify(search))
-          sessionStorage.removeItem('selected-flights')
-          sessionStorage.removeItem('selected-room')
-          sessionStorage.removeItem('selected-insurance')
-          sessionStorage.removeItem('hotel-period')
-          sessionStorage.removeItem('insurance-period')
-          void navigate({ to: '/flights' })
+          saveTripSearchToSession(search)
+          void queryClient.prefetchQuery(
+            flightSearchQueryOptions(toOutboundFlightSearchParams(search)),
+          )
+          const returnParams = toReturnFlightSearchParams(search)
+          if (returnParams) {
+            void queryClient.prefetchQuery(flightSearchQueryOptions(returnParams))
+          }
+          void navigate({
+            to: '/flights',
+            search: toFlightsRouteSearch(search),
+          })
         }}
       />
       <section

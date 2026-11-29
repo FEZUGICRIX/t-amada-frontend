@@ -1,26 +1,28 @@
-import { useState, type SubmitEvent } from 'react'
+import { useId, useRef, useState, type SubmitEvent } from 'react'
 import CityField from './CityField'
 import DatePicker, { type SelectionMode } from './DatePicker'
 import PassengerSelector, { type PassengerSelection } from './PassengerSelector'
-import { useFlightCitiesQuery, type FlightCity } from '@/entities/flight'
+import { getMoscowToday } from './moscowDate'
+import {
+  DEFAULT_PASSENGERS,
+  parseSearchDate,
+  readSavedTripSearch,
+  sanitizePassengerSelection,
+  serializeSearchDate,
+  type TripSearchData,
+} from './tripSearchParams'
+import { useTripCityFields } from './useTripCityFields'
 
-const EMPTY_CITIES: FlightCity[] = []
+type ActivePanel = 'calendar' | 'passengers' | null
 
-const FIELD_CLASS_NAME =
-  'flex h-[60px] min-w-0 flex-col items-start justify-center rounded-xl border border-[#e3e5e8] bg-background-primary p-2 text-left text-text-primary focus-within:border-text-primary focus-visible:border-text-primary focus-visible:outline-none md:h-16 md:px-3 md:py-2.5'
-
-const FIELD_BUTTON_CLASS_NAME = `${FIELD_CLASS_NAME} cursor-pointer`
-
+const FIELD_BUTTON_CLASS_NAME =
+  'flex h-[60px] min-w-0 cursor-pointer flex-col items-start justify-center rounded-xl border border-[#e3e5e8] bg-background-primary p-2 text-left text-text-primary focus-within:border-text-primary focus-visible:border-text-primary focus-visible:outline-none md:h-16 md:px-3 md:py-2.5'
 const FIELD_LABEL_CLASS_NAME =
   'w-full overflow-hidden text-ellipsis whitespace-nowrap text-[9px] leading-3 text-text-secondary md:text-[10px] md:leading-[14px]'
-
 const FIELD_VALUE_CLASS_NAME =
   'w-full overflow-hidden text-ellipsis whitespace-nowrap text-xs leading-4 font-semibold md:text-sm md:leading-5'
 
-const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
-  day: 'numeric',
-  month: 'long',
-})
+const dateFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
 
 function formatDate(date: Date | null) {
   return date ? dateFormatter.format(date) : 'Выберите дату'
@@ -28,125 +30,79 @@ function formatDate(date: Date | null) {
 
 function formatPassengerSummary(passengers: PassengerSelection) {
   const total = passengers.adults + passengers.children + passengers.infants
-
-  let passengerWord = 'пассажиров'
-
-  if (total === 1) {
-    passengerWord = 'пассажир'
-  } else if (total >= 2 && total <= 4) {
-    passengerWord = 'пассажира'
-  }
-
-  const className = passengers.travelClass === 'economy' ? 'эконом' : 'бизнес'
-
-  return `${total} ${passengerWord}, ${className}`
+  const word = total === 1 ? 'пассажир' : total >= 2 && total <= 4 ? 'пассажира' : 'пассажиров'
+  const travelClass = passengers.travelClass === 'economy' ? 'эконом' : 'бизнес'
+  return `${total} ${word}, ${travelClass}`
 }
 
-type ActivePanel = 'calendar' | 'passengers' | null
-
 type TripSearchFormProps = {
-  onSearch?: (search: {
-    origin: string
-    destination: string
-    departureDate: string | null
-    returnDate: string | null
-    isOneWay: boolean
-    passengers: PassengerSelection
-  }) => void
+  onSearch?: (search: TripSearchData) => void
 }
 
 function TripSearchForm({ onSearch }: TripSearchFormProps) {
-  const [savedSearch] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem('trip-search')
-      return saved
-        ? (JSON.parse(saved) as {
-            origin: string
-            destination: string
-            departureDate: string | null
-            returnDate: string | null
-            isOneWay: boolean
-            passengers: PassengerSelection
-          })
-        : null
-    } catch {
-      return null
-    }
-  })
+  const calendarPanelId = useId()
+  const passengersPanelId = useId()
+  const departureButtonRef = useRef<HTMLButtonElement>(null)
+  const returnButtonRef = useRef<HTMLButtonElement>(null)
+
+  const [savedSearch] = useState(readSavedTripSearch)
   const [isOneWay, setIsOneWay] = useState(savedSearch?.isOneWay ?? false)
   const [activePanel, setActivePanel] = useState<ActivePanel>(null)
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('departure')
   const [dateError, setDateError] = useState(false)
   const [dateErrorAttempt, setDateErrorAttempt] = useState(0)
-  const [departureDate, setDepartureDate] = useState<Date | null>(
-    savedSearch?.departureDate ? new Date(`${savedSearch.departureDate}T00:00:00`) : null,
+  const [departureDate, setDepartureDate] = useState<Date | null>(() =>
+    parseSearchDate(savedSearch?.departureDate),
   )
-  const [returnDate, setReturnDate] = useState<Date | null>(
-    savedSearch?.returnDate ? new Date(`${savedSearch.returnDate}T00:00:00`) : null,
+  const [returnDate, setReturnDate] = useState<Date | null>(() =>
+    parseSearchDate(savedSearch?.returnDate),
   )
   const [passengers, setPassengers] = useState<PassengerSelection>(
-    savedSearch?.passengers ?? {
-      adults: 2,
-      children: 0,
-      infants: 0,
-      travelClass: 'economy',
-    },
+    savedSearch?.passengers ?? DEFAULT_PASSENGERS,
   )
-  const [origin, setOrigin] = useState(savedSearch?.origin ?? 'Москва')
-  const [destination, setDestination] = useState(savedSearch?.destination ?? 'Екатеринбург')
-  const [activeCityField, setActiveCityField] = useState<'origin' | 'destination' | null>(null)
-  const [cityQuery, setCityQuery] = useState('')
-  const { data: citiesData, isFetching: isCitiesFetching } = useFlightCitiesQuery(
-    { query: cityQuery },
-    activeCityField !== null,
-  )
-  const cities = citiesData ?? EMPTY_CITIES
 
-  function handleCityFocus(field: 'origin' | 'destination') {
-    setActivePanel(null)
-    setActiveCityField(field)
-    setCityQuery('')
-  }
+  const cityFields = useTripCityFields({
+    initialOrigin: savedSearch?.origin,
+    initialDestination: savedSearch?.destination,
+    hasSavedSearch: Boolean(savedSearch),
+    onFieldActivate: () => setActivePanel(null),
+  })
 
-  function handleCityChange(field: 'origin' | 'destination', nextValue: string) {
-    if (field === 'origin') setOrigin(nextValue)
-    else setDestination(nextValue)
-    setActivePanel(null)
-    setActiveCityField(field)
-    setCityQuery(nextValue)
-  }
-
-  function handleSubmit(evt: SubmitEvent<HTMLFormElement>) {
+  async function handleSubmit(evt: SubmitEvent<HTMLFormElement>) {
     evt.preventDefault()
-    if (!departureDate || (!isOneWay && !returnDate)) {
+
+    const resolvedCities = await cityFields.validateAndResolve()
+    if (!resolvedCities) return
+
+    const today = getMoscowToday()
+    const isDepartureInvalid = !departureDate || departureDate < today
+    const isReturnInvalid =
+      !isOneWay && (!returnDate || !departureDate || returnDate < departureDate)
+
+    if (isDepartureInvalid || isReturnInvalid) {
       setDateError(true)
       setDateErrorAttempt((count) => count + 1)
-      setSelectionMode(!departureDate ? 'departure' : 'return')
+      cityFields.closeDropdown()
+      setSelectionMode(isDepartureInvalid ? 'departure' : 'return')
       setActivePanel('calendar')
+      ;(isDepartureInvalid ? departureButtonRef : returnButtonRef).current?.focus()
       return
     }
+
     setDateError(false)
-    const serializeDate = (date: Date | null) =>
-      date
-        ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-        : null
+
     onSearch?.({
-      origin,
-      destination,
-      departureDate: serializeDate(departureDate),
-      returnDate: isOneWay ? null : serializeDate(returnDate),
+      ...resolvedCities,
+      departureDate: serializeSearchDate(departureDate),
+      returnDate: isOneWay ? null : serializeSearchDate(returnDate),
       isOneWay,
-      passengers,
+      passengers: sanitizePassengerSelection(passengers),
     })
   }
 
-  function openDepartureCalendar() {
-    setSelectionMode('departure')
-    setActivePanel('calendar')
-  }
-
-  function openReturnCalendar() {
-    setSelectionMode(departureDate ? 'return' : 'departure')
+  function openCalendar(mode: SelectionMode) {
+    cityFields.closeDropdown()
+    setSelectionMode(mode)
     setActivePanel('calendar')
   }
 
@@ -155,24 +111,13 @@ function TripSearchForm({ onSearch }: TripSearchFormProps) {
       setDepartureDate(date)
       setReturnDate(null)
       if (isOneWay) setDateError(false)
-
-      if (!isOneWay) {
-        setSelectionMode('return')
-      }
-
+      else setSelectionMode('return')
       return
     }
-
     if (departureDate && date >= departureDate) {
       setReturnDate(date)
       setDateError(false)
     }
-  }
-
-  function handleOneWayChange(isChecked: boolean) {
-    setIsOneWay(isChecked)
-    setSelectionMode('departure')
-    if (isChecked && departureDate) setDateError(false)
   }
 
   return (
@@ -199,7 +144,7 @@ function TripSearchForm({ onSearch }: TripSearchFormProps) {
           aria-hidden="true"
           className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 xl:block"
         >
-          <div className="absolute right-0 top-0 h-[112px] w-[240px] rotate-[8deg] rounded-2xl border border-[#eedb8b] bg-[#ffe994]/65"></div>
+          <div className="absolute right-0 top-0 h-[112px] w-[240px] rotate-[8deg] rounded-2xl border border-[#eedb8b] bg-[#ffe994]/65" />
           <div className="relative flex h-[112px] w-[240px] -rotate-[4deg] items-center gap-4 rounded-2xl border border-white/90 bg-white/85 px-5 shadow-[0_10px_30px_rgb(121_99_24_/_10%)]">
             <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[#ffdd2d] text-[#2b2613]">
               <svg
@@ -228,104 +173,124 @@ function TripSearchForm({ onSearch }: TripSearchFormProps) {
         </div>
       </div>
 
-      <form className="w-full" onSubmit={handleSubmit}>
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-[1.23fr_1.23fr_1fr_1fr_1.39fr_164px]">
-          <CityField
-            label="Откуда"
-            name="origin"
-            value={origin}
-            cities={cities}
-            isFetching={isCitiesFetching}
-            isOpen={activeCityField === 'origin'}
-            onOpen={() => handleCityFocus('origin')}
-            onClose={() => setActiveCityField((prev) => (prev === 'origin' ? null : prev))}
-            onChange={(nextValue) => handleCityChange('origin', nextValue)}
-          />
+      <div role="search">
+        <form
+          className="w-full"
+          aria-labelledby="trip-search-title"
+          noValidate
+          onSubmit={handleSubmit}
+        >
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-[1.23fr_1.23fr_1fr_1fr_1.39fr_164px]">
+            {(
+              [
+                { name: 'origin', label: 'Откуда' },
+                { name: 'destination', label: 'Куда' },
+              ] as const
+            ).map(({ name, label }) => (
+              <CityField key={name} {...cityFields.getFieldProps(name, label)} />
+            ))}
 
-          <CityField
-            label="Куда"
-            name="destination"
-            value={destination}
-            cities={cities}
-            isFetching={isCitiesFetching}
-            isOpen={activeCityField === 'destination'}
-            onOpen={() => handleCityFocus('destination')}
-            onClose={() => setActiveCityField((prev) => (prev === 'destination' ? null : prev))}
-            onChange={(nextValue) => handleCityChange('destination', nextValue)}
-          />
+            <button
+              ref={departureButtonRef}
+              aria-invalid={dateError && !departureDate}
+              aria-expanded={activePanel === 'calendar'}
+              aria-controls={activePanel === 'calendar' ? calendarPanelId : undefined}
+              className={`${FIELD_BUTTON_CLASS_NAME} ${dateError && !departureDate ? 'border-red-500' : ''}`}
+              type="button"
+              onClick={() => openCalendar('departure')}
+            >
+              <span
+                key={`departure-label-${dateErrorAttempt}`}
+                className={`${FIELD_LABEL_CLASS_NAME} ${dateError && !departureDate ? 'motion-safe:animate-[pulse_0.6s_ease-in-out_2]' : ''}`}
+              >
+                Когда
+              </span>
+              <span className={FIELD_VALUE_CLASS_NAME}>{formatDate(departureDate)}</span>
+            </button>
 
-          <button
-            key={`departure-${dateErrorAttempt}`}
-            aria-invalid={dateError && !departureDate}
-            className={`${FIELD_BUTTON_CLASS_NAME} ${dateError && !departureDate ? 'border-red-500 motion-safe:animate-[pulse_0.6s_ease-in-out_2]' : ''}`}
-            type="button"
-            onClick={openDepartureCalendar}
-          >
-            <span className={FIELD_LABEL_CLASS_NAME}>Когда</span>
-            <span className={FIELD_VALUE_CLASS_NAME}>{formatDate(departureDate)}</span>
-          </button>
+            <button
+              ref={returnButtonRef}
+              aria-invalid={dateError && !isOneWay && !returnDate}
+              aria-expanded={activePanel === 'calendar'}
+              aria-controls={activePanel === 'calendar' ? calendarPanelId : undefined}
+              className={`${FIELD_BUTTON_CLASS_NAME} ${dateError && !isOneWay && !returnDate ? 'border-red-500' : ''} disabled:cursor-not-allowed disabled:bg-[#f5f6f7] disabled:opacity-60`}
+              type="button"
+              onClick={() => openCalendar(departureDate ? 'return' : 'departure')}
+              disabled={isOneWay}
+            >
+              <span
+                key={`return-label-${dateErrorAttempt}`}
+                className={`${FIELD_LABEL_CLASS_NAME} ${dateError && !isOneWay && !returnDate ? 'motion-safe:animate-[pulse_0.6s_ease-in-out_2]' : ''}`}
+              >
+                Обратно
+              </span>
+              <span className={FIELD_VALUE_CLASS_NAME}>{formatDate(returnDate)}</span>
+            </button>
 
-          <button
-            key={`return-${dateErrorAttempt}`}
-            aria-invalid={dateError && !isOneWay && !returnDate}
-            className={`${FIELD_BUTTON_CLASS_NAME} ${dateError && !isOneWay && !returnDate ? 'border-red-500 motion-safe:animate-[pulse_0.6s_ease-in-out_2]' : ''} disabled:cursor-not-allowed disabled:bg-[#f5f6f7] disabled:opacity-60`}
-            type="button"
-            onClick={openReturnCalendar}
-            disabled={isOneWay}
-          >
-            <span className={FIELD_LABEL_CLASS_NAME}>Обратно</span>
-            <span className={FIELD_VALUE_CLASS_NAME}>{formatDate(returnDate)}</span>
-          </button>
+            <button
+              aria-expanded={activePanel === 'passengers'}
+              aria-controls={activePanel === 'passengers' ? passengersPanelId : undefined}
+              className={`${FIELD_BUTTON_CLASS_NAME} col-span-2 lg:col-start-5 lg:col-end-6`}
+              type="button"
+              onClick={() => {
+                cityFields.closeDropdown()
+                setActivePanel('passengers')
+              }}
+            >
+              <span className={FIELD_LABEL_CLASS_NAME}>Пассажиры и класс</span>
+              <span className={FIELD_VALUE_CLASS_NAME}>{formatPassengerSummary(passengers)}</span>
+            </button>
 
-          <button
-            className={`${FIELD_BUTTON_CLASS_NAME} col-span-2 lg:col-start-5 lg:col-end-6`}
-            type="button"
-            onClick={() => setActivePanel('passengers')}
-          >
-            <span className={FIELD_LABEL_CLASS_NAME}>Пассажиры и класс</span>
-            <span className={FIELD_VALUE_CLASS_NAME}>{formatPassengerSummary(passengers)}</span>
-          </button>
+            <button
+              className="col-span-2 h-[60px] cursor-pointer rounded-xl border-0 bg-accent px-4 text-xs leading-4 font-semibold text-text-primary hover:brightness-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-primary md:h-16 md:text-sm md:leading-5 lg:col-span-1"
+              type="submit"
+            >
+              Найти билеты
+            </button>
+          </div>
+          {dateError && (
+            <p role="alert" className="mt-2 text-sm text-red-700">
+              {isOneWay ? 'Выберите дату вылета' : 'Выберите даты вылета и возвращения'}
+            </p>
+          )}
 
-          <button
-            className="col-span-2 h-[60px] cursor-pointer rounded-xl border-0 bg-accent px-4 text-xs leading-4 font-semibold text-text-primary hover:brightness-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-primary md:h-16 md:text-sm md:leading-5 lg:col-span-1"
-            type="submit"
-          >
-            Найти билеты
-          </button>
-        </div>
-        {dateError && (
-          <p role="alert" className="mt-2 text-sm text-red-700">
-            {isOneWay ? 'Выберите дату вылета' : 'Выберите даты вылета и возвращения'}
-          </p>
-        )}
-
-        <label className="relative mt-3 flex w-fit cursor-pointer items-center gap-2 text-[10px] leading-[14px] md:text-xs md:leading-4">
-          <input
-            className="peer absolute h-px w-px opacity-0"
-            type="checkbox"
-            name="oneWay"
-            checked={isOneWay}
-            onChange={(evt) => handleOneWayChange(evt.target.checked)}
-          />
-          <span
-            className="relative h-[18px] w-8 flex-none rounded-full bg-[#c7cdd4] transition-colors duration-[160ms] after:absolute after:top-0.5 after:left-0.5 after:size-3.5 after:rounded-full after:bg-white after:content-[''] after:transition-transform after:duration-[160ms] peer-checked:bg-accent peer-checked:after:translate-x-3.5 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-text-primary"
-            aria-hidden="true"
-          />
-          <span>Билет в одну сторону</span>
-        </label>
-      </form>
+          <label className="relative mt-3 flex w-fit cursor-pointer items-center gap-2 text-[10px] leading-[14px] md:text-xs md:leading-4">
+            <input
+              className="peer absolute h-px w-px opacity-0"
+              type="checkbox"
+              name="oneWay"
+              checked={isOneWay}
+              onChange={(evt) => {
+                const isChecked = evt.target.checked
+                setIsOneWay(isChecked)
+                setSelectionMode('departure')
+                if (isChecked && departureDate) setDateError(false)
+              }}
+            />
+            <span
+              className="relative h-[18px] w-8 flex-none rounded-full bg-[#c7cdd4] transition-colors duration-[160ms] after:absolute after:top-0.5 after:left-0.5 after:size-3.5 after:rounded-full after:bg-white after:content-[''] after:transition-transform after:duration-[160ms] peer-checked:bg-accent peer-checked:after:translate-x-3.5 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-text-primary"
+              aria-hidden="true"
+            />
+            <span>Билет в одну сторону</span>
+          </label>
+        </form>
+      </div>
 
       {activePanel === 'calendar' && (
-        <DatePicker
-          departureDate={departureDate}
-          returnDate={returnDate}
-          selectionMode={selectionMode}
-          onSelect={handleDateSelect}
-        />
+        <div id={calendarPanelId}>
+          <DatePicker
+            departureDate={departureDate}
+            returnDate={returnDate}
+            selectionMode={selectionMode}
+            onSelect={handleDateSelect}
+          />
+        </div>
       )}
 
       {activePanel === 'passengers' && (
-        <PassengerSelector value={passengers} onChange={setPassengers} />
+        <div id={passengersPanelId}>
+          <PassengerSelector value={passengers} onChange={setPassengers} />
+        </div>
       )}
     </section>
   )

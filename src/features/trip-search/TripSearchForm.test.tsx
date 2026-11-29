@@ -245,7 +245,7 @@ describe('TripSearchForm', () => {
     ).toBeInTheDocument()
   })
 
-  it('требует даты и запускает поиск после их выбора', () => {
+  it('требует даты и запускает поиск после их выбора', async () => {
     const onSearch = vi.fn()
 
     renderWithQuery(<TripSearchForm onSearch={onSearch} />)
@@ -255,14 +255,94 @@ describe('TripSearchForm', () => {
         name: 'Найти билеты',
       }),
     )
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Выберите даты вылета и возвращения')
+    })
     expect(onSearch).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Выберите даты вылета и возвращения')
     const today = within(screen.getByRole('dialog', { name: 'Выбор даты' })).getByRole('button', {
       current: 'date',
     })
     fireEvent.click(today)
     fireEvent.click(today)
     fireEvent.click(screen.getByRole('button', { name: 'Найти билеты' }))
-    expect(onSearch).toHaveBeenCalledOnce()
+    await waitFor(() => {
+      expect(onSearch).toHaveBeenCalledOnce()
+    })
+  })
+
+  it('запрещает ввод и отправку города, не предложенного бэкендом', async () => {
+    const onSearch = vi.fn()
+
+    renderWithQuery(<TripSearchForm onSearch={onSearch} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Когда/ }))
+    const today = within(screen.getByRole('dialog', { name: 'Выбор даты' })).getByRole('button', {
+      current: 'date',
+    })
+    fireEvent.click(today)
+    fireEvent.click(today)
+
+    const originInput = screen.getByRole('combobox', { name: 'Откуда' })
+    fireEvent.focus(originInput)
+    fireEvent.change(originInput, { target: { value: 'Лондон' } })
+
+    await waitFor(() => {
+      expect(screen.getByText('Города не найдены')).toBeInTheDocument()
+    })
+
+    fireEvent.blur(originInput)
+    expect(originInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('Выберите город из предложенного списка')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Найти билеты' }))
+    expect(onSearch).not.toHaveBeenCalled()
+
+    // Selecting a backend-proposed city clears the error and allows submission
+    fireEvent.change(originInput, { target: { value: 'питер' } })
+    const spbOption = await screen.findByRole('option', { name: /Санкт-Петербург/ })
+    fireEvent.mouseDown(spbOption.querySelector('button')!)
+    expect(originInput).toHaveValue('Санкт-Петербург')
+    expect(originInput).toHaveAttribute('aria-invalid', 'false')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Найти билеты' }))
+    await waitFor(() => {
+      expect(onSearch).toHaveBeenCalledWith({
+        origin: 'Санкт-Петербург',
+        destination: 'Екатеринбург',
+        departureDate: '2026-11-03',
+        returnDate: '2026-11-03',
+        isOneWay: false,
+        passengers: {
+          adults: 2,
+          children: 0,
+          infants: 0,
+          travelClass: 'economy',
+        },
+      })
+    })
+  })
+
+  it('не позволяет выбрать одинаковые города отправления и назначения', async () => {
+    const onSearch = vi.fn()
+
+    renderWithQuery(<TripSearchForm onSearch={onSearch} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Когда/ }))
+    const today = within(screen.getByRole('dialog', { name: 'Выбор даты' })).getByRole('button', {
+      current: 'date',
+    })
+    fireEvent.click(today)
+    fireEvent.click(today)
+
+    const destinationInput = screen.getByRole('combobox', { name: 'Куда' })
+    fireEvent.focus(destinationInput)
+    const moscowOption = await screen.findByRole('option', { name: /Москва/ })
+    fireEvent.mouseDown(moscowOption.querySelector('button')!)
+
+    expect(destinationInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('Города «Откуда» и «Куда» должны отличаться')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Найти билеты' }))
+    expect(onSearch).not.toHaveBeenCalled()
   })
 })

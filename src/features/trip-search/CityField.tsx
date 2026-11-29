@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from 'react'
+import { useId, useState, type KeyboardEvent, type RefObject } from 'react'
 import type { FlightCity } from '@/entities/flight'
 
 interface CityFieldProps {
@@ -7,10 +7,15 @@ interface CityFieldProps {
   value: string
   cities: FlightCity[]
   isFetching?: boolean
+  isError?: boolean
   isOpen: boolean
+  error?: string | null
+  inputRef?: RefObject<HTMLInputElement | null>
   onOpen: () => void
   onClose: () => void
+  onBlurField: () => void
   onChange: (value: string) => void
+  onSelectCity: (city: FlightCity) => void
 }
 
 export default function CityField({
@@ -19,17 +24,23 @@ export default function CityField({
   value,
   cities,
   isFetching = false,
+  isError = false,
   isOpen,
+  error = null,
+  inputRef,
   onOpen,
   onClose,
+  onBlurField,
   onChange,
+  onSelectCity,
 }: CityFieldProps) {
   const inputId = useId()
   const listboxId = useId()
+  const errorId = useId()
   const [highlightedIndex, setHighlightedIndex] = useState(-1)
 
-  function selectCity(cityName: string) {
-    onChange(cityName)
+  function selectCity(city: FlightCity) {
+    onSelectCity(city)
     setHighlightedIndex(-1)
     onClose()
   }
@@ -39,33 +50,28 @@ export default function CityField({
       onOpen()
       return
     }
-
     if (!isOpen) return
 
     if (evt.key === 'Escape') {
       evt.preventDefault()
       setHighlightedIndex(-1)
       onClose()
-      return
-    }
-
-    if (evt.key === 'ArrowDown') {
+    } else if (evt.key === 'ArrowDown') {
       evt.preventDefault()
       setHighlightedIndex((prev) => (cities.length ? (prev + 1) % cities.length : -1))
-      return
-    }
-
-    if (evt.key === 'ArrowUp') {
+    } else if (evt.key === 'ArrowUp') {
       evt.preventDefault()
       setHighlightedIndex((prev) =>
         cities.length ? (prev <= 0 ? cities.length - 1 : prev - 1) : -1,
       )
-      return
-    }
-
-    if (evt.key === 'Enter' && highlightedIndex >= 0 && cities[highlightedIndex]) {
+    } else if (
+      evt.key === 'Enter' &&
+      !evt.nativeEvent.isComposing &&
+      highlightedIndex >= 0 &&
+      cities[highlightedIndex]
+    ) {
       evt.preventDefault()
-      selectCity(cities[highlightedIndex].name)
+      selectCity(cities[highlightedIndex])
     }
   }
 
@@ -73,19 +79,28 @@ export default function CityField({
     <div className="relative min-w-0">
       <label
         htmlFor={inputId}
-        className="flex h-[60px] min-w-0 flex-col items-start justify-center rounded-xl border border-[#e3e5e8] bg-background-primary p-2 text-left text-text-primary focus-within:border-text-primary md:h-16 md:px-3 md:py-2.5"
+        className={`flex h-[60px] min-w-0 flex-col items-start justify-center rounded-xl border bg-background-primary p-2 text-left text-text-primary focus-within:border-text-primary md:h-16 md:px-3 md:py-2.5 ${
+          error ? 'border-red-500' : 'border-[#e3e5e8]'
+        }`}
       >
         <span className="w-full overflow-hidden text-ellipsis whitespace-nowrap text-[9px] leading-3 text-text-secondary md:text-[10px] md:leading-[14px]">
           {label}
         </span>
         <input
+          ref={inputRef}
           id={inputId}
           name={name}
           role="combobox"
           autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          enterKeyHint="next"
           aria-autocomplete="list"
           aria-expanded={isOpen}
           aria-controls={listboxId}
+          aria-invalid={error ? 'true' : 'false'}
+          aria-describedby={error ? errorId : undefined}
           aria-activedescendant={
             isOpen && highlightedIndex >= 0 ? `${listboxId}-option-${highlightedIndex}` : undefined
           }
@@ -95,6 +110,7 @@ export default function CityField({
           onBlur={() => {
             setHighlightedIndex(-1)
             onClose()
+            onBlurField()
           }}
           onChange={(evt) => {
             setHighlightedIndex(-1)
@@ -104,7 +120,13 @@ export default function CityField({
         />
       </label>
 
-      {isOpen && (cities.length > 0 || isFetching) && (
+      {error && (
+        <p id={errorId} className="mt-1 text-xs leading-4 text-red-700">
+          {error}
+        </p>
+      )}
+
+      {isOpen && (
         <ul
           id={listboxId}
           role="listbox"
@@ -127,7 +149,7 @@ export default function CityField({
                     tabIndex={-1}
                     onMouseDown={(evt) => {
                       evt.preventDefault()
-                      selectCity(city.name)
+                      selectCity(city)
                     }}
                     className={`flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-xs md:text-sm ${
                       isHighlighted ? 'bg-[#f4f5f7]' : 'hover:bg-[#f4f5f7]'
@@ -139,8 +161,12 @@ export default function CityField({
                 </li>
               )
             })
-          ) : (
+          ) : isFetching ? (
             <li className="px-3 py-2 text-xs text-text-secondary">Поиск городов…</li>
+          ) : isError ? (
+            <li className="px-3 py-2 text-xs text-red-700">Не удалось загрузить города</li>
+          ) : (
+            <li className="px-3 py-2 text-xs text-text-secondary">Города не найдены</li>
           )}
         </ul>
       )}
