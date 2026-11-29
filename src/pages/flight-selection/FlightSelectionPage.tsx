@@ -8,6 +8,7 @@ import type { Flight } from './types'
 import BookingSteps from '@/shared/BookingSteps'
 import FilterTrigger from '@/shared/FilterTrigger'
 import { formatFlightPassengers } from '@/shared/flightPriceDescription'
+import { readSavedTripSearch } from '@/features/trip-search/tripSearchParams'
 
 type FlightDirection = 'outbound' | 'return'
 
@@ -134,23 +135,19 @@ function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
     return () => observer.disconnect()
   }, [])
   const [filtersButton, setFiltersButton] = useState<HTMLButtonElement | null>(null)
-  const [search] = useState(() => {
-    try {
-      const stored = sessionStorage.getItem('trip-search')
-      return stored
-        ? (JSON.parse(stored) as {
-            origin: string
-            destination: string
-            departureDate: string | null
-            returnDate: string | null
-            isOneWay: boolean
-            passengers: { adults: number; children: number; infants: number; travelClass: string }
-          })
-        : null
-    } catch {
-      return null
-    }
-  })
+  /**
+   * Параметры поиска, переданные с главного экрана:
+   * - readSavedTripSearch() читает объект TripSearchData из sessionStorage['trip-search']
+   *   (а при пустом sessionStorage берёт сохранённый поиск из localStorage / URL через router.tsx).
+   * - Поля search: origin, destination, departureDate, returnDate, isOneWay,
+   *   passengers: { adults, children, infants, travelClass: 'economy' | 'business' }.
+   *
+   * Для подключения реального API перелётов (GET /api/v1/flight/search) используй:
+   * - toOutboundFlightSearchParams(search) / toReturnFlightSearchParams(search) из '@/features/trip-search/tripSearchParams'
+   * - useFlightSearchQuery(params, Boolean(search)) из '@/entities/flight'
+   *   (запросы уже прогреваются на главной через prefetchQuery при нажатии «Найти билеты»).
+   */
+  const [search] = useState(() => readSavedTripSearch({ allowPastDates: true }))
   const [isComplete, setIsComplete] = useState(false)
   const [direction, setDirection] = useState<FlightDirection>('outbound')
   const [savedFlights] = useState(() => {
@@ -444,7 +441,10 @@ function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
         >
           <div className="mx-auto w-[calc(100%_-_36px)] md:w-[calc(100%_-_64px)] lg:w-auto">
             <h2 className="hidden text-xl leading-7 font-semibold lg:block">Ваша поездка</h2>
-            <details className="mb-3 lg:hidden" onToggle={(event) => setCompositionOpen(event.currentTarget.open)}>
+            <details
+              className="mb-3 lg:hidden"
+              onToggle={(event) => setCompositionOpen(event.currentTarget.open)}
+            >
               <summary className="cursor-pointer text-sm font-semibold">Состав поездки</summary>
               {compositionOpen && <div className="mt-3">{flightPriceDetails}</div>}
             </details>

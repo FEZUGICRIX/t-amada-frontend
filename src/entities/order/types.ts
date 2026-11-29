@@ -20,13 +20,16 @@ export interface CreateBookingStepPayload {
   rooms?: HotelRoomPayload[]
 }
 
-export interface PassengerPayload {
+export type PassengerType = 'ADULT' | 'CHILD' | 'INFANT'
+
+export type PassengerPayload = {
+  type: PassengerType
   firstName: string
   lastName: string
-  middleName?: string
   birthDate: string
+  citizenship: string
+  documentType: string
   documentNumber: string
-  passengerType?: 'ADULT' | 'CHILD' | 'INFANT'
 }
 
 export interface CustomerContactPayload {

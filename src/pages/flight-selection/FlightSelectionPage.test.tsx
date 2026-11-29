@@ -70,10 +70,17 @@ describe('FlightSelectionPage', () => {
     expect(screen.getByRole('article', { name: 'Рейс S7 Airlines' })).toBeInTheDocument()
     expect(screen.queryByRole('article', { name: 'Рейс Аэрофлот' })).not.toBeInTheDocument()
   })
-  it('передаёт параметры поездки в одну сторону на страницу рейсов', () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('[]', { status: 200 }))
+  it('передаёт параметры поездки в одну сторону на страницу рейсов', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          { name: 'Москва', country: 'Россия' },
+          { name: 'Екатеринбург', country: 'Россия' },
+          { name: 'Сочи', country: 'Россия' },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const { unmount } = render(
       <QueryClientProvider client={client}>
@@ -82,7 +89,10 @@ describe('FlightSelectionPage', () => {
         />
       </QueryClientProvider>,
     )
-    fireEvent.change(screen.getByRole('combobox', { name: 'Куда' }), { target: { value: 'Сочи' } })
+    const destinationInput = screen.getByRole('combobox', { name: 'Куда' })
+    fireEvent.focus(destinationInput)
+    const option = await screen.findByRole('option', { name: /Сочи/ })
+    fireEvent.mouseDown(option.querySelector('button')!)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Билет в одну сторону' }))
     fireEvent.click(screen.getByRole('button', { name: /Когда/ }))
     fireEvent.click(
@@ -91,6 +101,9 @@ describe('FlightSelectionPage', () => {
       }),
     )
     fireEvent.click(screen.getByRole('button', { name: 'Найти билеты' }))
+    await vi.waitFor(() => {
+      expect(sessionStorage.getItem('trip-search')).not.toBeNull()
+    })
     unmount()
     fetchSpy.mockRestore()
     render(<FlightSelectionPage />)

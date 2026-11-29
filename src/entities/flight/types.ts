@@ -15,6 +15,8 @@ export type FlightStop = {
   utcOffsetMinutes: number
 }
 
+export type BackendFlightClass = 'ECONOMY' | 'BUSINESS'
+
 export type FlightDto = {
   id: string
   flightNumber: string
@@ -29,24 +31,34 @@ export type FlightDto = {
   durationMinutes: number
   departureUtcOffsetMinutes: number
   arrivalUtcOffsetMinutes: number
-  flightClass: 'ECONOMY' | 'BUSINESS'
-  hasBaggage: boolean
+  arrivalDayOffset?: number
   stopsCount: number
   stops?: FlightStop[]
+  segmentMinutes?: number[]
+  hasBaggage: boolean
+  baggageWeightKg?: number | null
+  flightClass: BackendFlightClass
+  flightType?: string | null
   availableSeats: number
   price: string
+  totalPrice?: string
 }
 
 export type SearchFlightsParams = {
   origin?: string
   destination?: string
   date?: string
-  flightClass?: 'ECONOMY' | 'BUSINESS'
+  flightClass?: BackendFlightClass
   airlines?: string[]
   hasBaggage?: boolean
   stops?: 'all' | 'direct' | 'with-stops'
   maxStops?: number
+  minPrice?: number
+  maxPrice?: number
+  sortBy?: 'price_asc' | 'price_desc' | 'default'
+  flightNumber?: string
+  minSeats?: number
   adultsCount?: number
   childrenCount?: number
-  minSeats?: number
+  infantsCount?: number
 }

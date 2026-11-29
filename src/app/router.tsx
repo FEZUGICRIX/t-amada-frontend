@@ -16,6 +16,12 @@ import PrivacyPage from '@/pages/privacy/PrivacyPage'
 import ErrorPage from '@/pages/error/ErrorPage'
 import { readTransferTrip } from '@/pages/transfer/transferTrip'
 import {
+  routeSearchToTripSearch,
+  saveTripSearchToSession,
+  validateFlightsRouteSearch,
+} from '@/features/trip-search/tripSearchParams'
+import { readDraft, restoreDraft } from '@/pages/my-trips/tripDraft'
+import {
   getRoomCapacity,
   getTripPassengerCount,
   readRoomSelection,
@@ -23,6 +29,16 @@ import {
 } from '@/pages/hotel-selection/roomSelection'
 
 const rootRoute = createRootRoute({
+  beforeLoad: () => {
+    try {
+      if (!sessionStorage.getItem('trip-search')) {
+        const draft = readDraft()
+        if (draft) restoreDraft(draft)
+      }
+    } catch {
+      // Ignore storage restrictions.
+    }
+  },
   component: App,
   notFoundComponent: () => <ErrorPage kind="notFound" />,
   errorComponent: () => <ErrorPage kind="error" />,
@@ -37,6 +53,19 @@ const searchRoute = createRoute({
 const flightsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/flights',
+  validateSearch: validateFlightsRouteSearch,
+  beforeLoad: ({ search }) => {
+    const tripSearch = routeSearchToTripSearch(search)
+    if (!tripSearch) return
+    try {
+      const nextSerialized = JSON.stringify(tripSearch)
+      if (sessionStorage.getItem('trip-search') !== nextSerialized) {
+        saveTripSearchToSession(tripSearch)
+      }
+    } catch {
+      // Ignore storage restrictions.
+    }
+  },
   component: FlightsRoutePage,
 })
 
