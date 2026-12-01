@@ -5,7 +5,9 @@ import formatPrice from '@/pages/flight-selection/formatPrice'
 import HotelCard from './HotelCard'
 import TripBackground from '@/shared/TripBackground'
 import SkipStepButton from '@/shared/SkipStepButton'
-import { hotels, type Hotel } from './hotels'
+import type { Hotel } from './hotels'
+import { useHotelSearchQuery } from '@/entities/hotel'
+import { makeHotelSearchParams, mapHotel } from './hotelApiAdapter'
 import BookingSteps from '@/shared/BookingSteps'
 import HotelFiltersPanel from './HotelFiltersPanel'
 import FilterTrigger from '@/shared/FilterTrigger'
@@ -22,14 +24,12 @@ function HotelSelectionPage() {
   const [transferRemoved, setTransferRemoved] = useState(false)
   const [visibleCount, setVisibleCount] = useState(3)
   const [savedRoom, setSavedRoom] = useState(readRoomSelection)
-  const selectedHotel = hotels.find((hotel) => hotel.id === savedRoom?.hotelId) ?? null
   const selectedRooms = resolveSelectedRooms(savedRoom)
   const nightlyTotal = getRoomNightlyTotal(selectedRooms)
   const [detailsHotel, setDetailsHotel] = useState<Hotel | null>(null)
   const [filters, setFilters] = useState<HotelFilters>(defaultHotelFilters)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [filtersButton, setFiltersButton] = useState<HTMLButtonElement | null>(null)
-  const filteredHotels = filterHotels(hotels, filters)
   function updateFilters(next: HotelFilters) {
     setFilters(next)
     setVisibleCount(3)
@@ -58,21 +58,6 @@ function HotelSelectionPage() {
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
-  useEffect(() => {
-    const element = loaderRef.current
-    if (
-      !element ||
-      visibleCount >= filteredHotels.length ||
-      typeof IntersectionObserver === 'undefined'
-    )
-      return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting)
-        setVisibleCount((count) => Math.min(count + 3, filteredHotels.length))
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [visibleCount, filteredHotels.length])
   const [trip] = useState(() => {
     try {
       const search = JSON.parse(sessionStorage.getItem('trip-search') || 'null') as {
@@ -98,6 +83,36 @@ function HotelSelectionPage() {
       : automatic
   })
   const nights = getNights(hotelPeriod)
+  const searchParams = trip.search
+    ? makeHotelSearchParams(
+        trip.search.destination,
+        nights ? hotelPeriod : { start: null, end: null },
+        trip.search.passengers,
+      )
+    : {}
+  const hotelQuery = useHotelSearchQuery(
+    { ...searchParams, hasFreeCancellation: filters.freeCancellation ? true : undefined },
+    Boolean(trip.search?.destination),
+  )
+  const hotelList = hotelQuery.isPlaceholderData ? [] : (hotelQuery.data ?? []).map(mapHotel)
+  const filteredHotels = filterHotels(hotelList, { ...filters, freeCancellation: false })
+  const selectedHotel = hotelList.find((hotel) => hotel.id === savedRoom?.hotelId) ?? null
+  const [roomsUnavailable, setRoomsUnavailable] = useState(false)
+  useEffect(() => {
+    const element = loaderRef.current
+    if (
+      !element ||
+      visibleCount >= filteredHotels.length ||
+      typeof IntersectionObserver === 'undefined'
+    )
+      return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting)
+        setVisibleCount((count) => Math.min(count + 3, filteredHotels.length))
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [visibleCount, filteredHotels.length])
   const [periodError, setPeriodError] = useState(0)
   const periodRef = useRef<HTMLDivElement>(null)
   const price = getTripFlightPrice()
@@ -162,6 +177,11 @@ function HotelSelectionPage() {
         </p>
         <BookingSteps current={1} />
       </div>
+      {roomsUnavailable && (
+        <p role="status" className="mt-4 rounded-xl bg-[#fff7d6] p-3 text-sm">
+          Выбор номеров пока подключается.
+        </p>
+      )}
       {transferRemoved && (
         <p role="status" className="mt-4 rounded-xl bg-[#fff7d6] p-3 text-sm">
           Отель удалён, выбранный трансфер тоже удалён.
@@ -214,6 +234,17 @@ function HotelSelectionPage() {
             </div>
           </div>
           <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+            {hotelQuery.isPending && trip.search?.destination && (
+              <p role="status">Загружаем отели...</p>
+            )}
+            {hotelQuery.isError && (
+              <p role="alert">
+                Не удалось загрузить отели.{' '}
+                <button type="button" onClick={() => void hotelQuery.refetch()}>
+                  Повторить
+                </button>
+              </p>
+            )}
             <div className="mt-3 flex flex-col gap-2" aria-label="Список отелей">
               {filteredHotels.slice(0, visibleCount).map((hotel) => (
                 <HotelCard
@@ -225,7 +256,7 @@ function HotelSelectionPage() {
                 />
               ))}
             </div>
-            {filteredHotels.length === 0 && (
+            {!hotelQuery.isPending && !hotelQuery.isError && filteredHotels.length === 0 && (
               <div className="mt-3 rounded-2xl border border-[#e1e4e8] p-8 text-center">
                 <h3 className="text-lg font-semibold">Отели не найдены</h3>
                 <p className="mt-2 text-sm text-text-secondary">
@@ -293,7 +324,8 @@ function HotelSelectionPage() {
               periodRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
               return false
             }
-            return true
+            setRoomsUnavailable(true)
+            return false
           }}
         />
       )}

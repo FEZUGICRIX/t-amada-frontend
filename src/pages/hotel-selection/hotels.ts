@@ -7,9 +7,10 @@ export type Hotel = {
   details: string
   amenities: string[]
   price: number
+  totalPrice?: number
   image: string
   breakfast: boolean
-  freeCancellation: boolean
+  freeCancellation?: boolean
 }
 
 export const hotels: Hotel[] = [
