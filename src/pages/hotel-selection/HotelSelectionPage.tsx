@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
-import { outboundFlights, returnFlights } from '@/pages/flight-selection/mockFlights'
+import { getTripFlightPrice } from './tripFlightPrice'
 import formatPrice from '@/pages/flight-selection/formatPrice'
 import HotelCard from './HotelCard'
 import TripBackground from '@/shared/TripBackground'
@@ -100,12 +100,7 @@ function HotelSelectionPage() {
   const nights = getNights(hotelPeriod)
   const [periodError, setPeriodError] = useState(0)
   const periodRef = useRef<HTMLDivElement>(null)
-  const outbound = outboundFlights.find((flight) => flight.id === trip.selected?.outbound)
-  const inbound = trip.search?.isOneWay
-    ? undefined
-    : returnFlights.find((flight) => flight.id === trip.selected?.return)
-  const paying = trip.search ? trip.search.passengers.adults + trip.search.passengers.children : 1
-  const price = ((outbound?.price ?? 0) + (inbound?.price ?? 0)) * paying
+  const price = getTripFlightPrice()
   const date = (value: string | null | undefined) =>
     value
       ? new Date(`${value}T00:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })

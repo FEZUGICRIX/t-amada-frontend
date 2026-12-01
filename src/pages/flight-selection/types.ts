@@ -1,3 +1,5 @@
+import type { FlightDto } from '@/entities/flight'
+
 export type FlightPoint = {
   city: string
   airport: string
@@ -13,6 +15,7 @@ export type FlightStop = {
 }
 
 export type Flight = {
+  apiData?: FlightDto
   id: string
   airline: string
   code: string
@@ -25,5 +28,6 @@ export type Flight = {
   arrivalDayOffset?: number
   baggage: string
   travelClass: 'economy' | 'business'
+  totalPrice?: number
   price: number
 }

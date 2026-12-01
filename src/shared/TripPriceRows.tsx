@@ -32,8 +32,14 @@ function Row({
 export function FlightPriceRow() {
   const { outbound, inbound, passengers, passengerCounts } = getTripFlightDetails()
   const parts = [
-    outbound && `Туда: ${formatPrice(outbound.price)} × ${passengers}`,
-    inbound && `Обратно: ${formatPrice(inbound.price)} × ${passengers}`,
+    outbound &&
+      (outbound.totalPrice != null
+        ? `Туда: ${formatPrice(outbound.totalPrice)}`
+        : `Туда: ${formatPrice(outbound.price)} × ${passengers}`),
+    inbound &&
+      (inbound.totalPrice != null
+        ? `Обратно: ${formatPrice(inbound.totalPrice)}`
+        : `Обратно: ${formatPrice(inbound.price)} × ${passengers}`),
   ].filter((part): part is string => Boolean(part))
   if (parts.length && passengerCounts) parts.push(formatFlightPassengers(passengerCounts))
   return (

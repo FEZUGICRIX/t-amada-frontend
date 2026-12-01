@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { outboundFlights, returnFlights } from '@/pages/flight-selection/mockFlights'
+import { readFlightSelection } from '@/pages/flight-selection/flightSelection'
 import {
   getRoomCapacity,
   getTripPassengerCount,
@@ -29,12 +29,9 @@ function BookingSteps({
       isOneWay?: boolean
       passengers?: { travelClass?: string }
     } | null
-    const flights = JSON.parse(sessionStorage.getItem('selected-flights') || 'null') as {
-      outbound?: string
-      return?: string
-    } | null
-    const outbound = outboundFlights.find((flight) => flight.id === flights?.outbound)
-    const inbound = returnFlights.find((flight) => flight.id === flights?.return)
+    const flights = readFlightSelection()
+    const outbound = flights.outboundFlight
+    const inbound = flights.returnFlight
     const travelClass = search?.passengers?.travelClass
     hasFlights = Boolean(
       outbound &&
