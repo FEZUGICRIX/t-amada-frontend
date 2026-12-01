@@ -1,4 +1,4 @@
-import { outboundFlights, returnFlights } from '@/pages/flight-selection/mockFlights'
+import { readFlightSelection } from '@/pages/flight-selection/flightSelection'
 
 export function getTripFlightDetails() {
   try {
@@ -6,14 +6,9 @@ export function getTripFlightDetails() {
       isOneWay: boolean
       passengers: { adults: number; children: number; infants?: number }
     } | null
-    const selected = JSON.parse(sessionStorage.getItem('selected-flights') || 'null') as {
-      outbound: string | null
-      return: string | null
-    } | null
-    const outbound = outboundFlights.find((flight) => flight.id === selected?.outbound)
-    const inbound = search?.isOneWay
-      ? undefined
-      : returnFlights.find((flight) => flight.id === selected?.return)
+    const selected = readFlightSelection()
+    const outbound = selected.outboundFlight ?? undefined
+    const inbound = search?.isOneWay ? undefined : (selected.returnFlight ?? undefined)
     return {
       outbound,
       inbound,
@@ -29,5 +24,8 @@ export function getTripFlightDetails() {
 
 export function getTripFlightPrice(): number {
   const { outbound, inbound, passengers } = getTripFlightDetails()
-  return ((outbound?.price ?? 0) + (inbound?.price ?? 0)) * passengers
+  return (
+    (outbound?.totalPrice ?? (outbound?.price ?? 0) * passengers) +
+    (inbound?.totalPrice ?? (inbound?.price ?? 0) * passengers)
+  )
 }

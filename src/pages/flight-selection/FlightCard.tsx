@@ -105,7 +105,9 @@ function FlightCard({
         <CardPrice
           price={flight.price}
           unit={groupPrice ? 'за билет' : 'за 1 билет'}
-          total={payingPassengers > 1 ? flight.price * payingPassengers : null}
+          total={
+            payingPassengers > 1 ? (flight.totalPrice ?? flight.price * payingPassengers) : null
+          }
           totalLabel="за всех"
           align="left"
         />

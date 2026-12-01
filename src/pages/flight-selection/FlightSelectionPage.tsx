@@ -3,7 +3,13 @@ import FlightFiltersPanel from './FlightFiltersPanel'
 import FlightList from './FlightList'
 import { DEFAULT_FLIGHT_FILTERS, filterAndSortFlights, type FlightFilters } from './flightFilters'
 import formatPrice from './formatPrice'
-import { outboundFlights, returnFlights } from './mockFlights'
+import { useFlightSearchQuery } from '@/entities/flight'
+import {
+  toOutboundFlightSearchParams,
+  toReturnFlightSearchParams,
+} from '@/features/trip-search/tripSearchParams'
+import { mapFlight } from './flightAdapter'
+import { readFlightSelection } from './flightSelection'
 import type { Flight } from './types'
 import BookingSteps from '@/shared/BookingSteps'
 import FilterTrigger from '@/shared/FilterTrigger'
@@ -150,69 +156,74 @@ function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
   const [search] = useState(() => readSavedTripSearch({ allowPastDates: true }))
   const [isComplete, setIsComplete] = useState(false)
   const [direction, setDirection] = useState<FlightDirection>('outbound')
-  const [savedFlights] = useState(() => {
-    try {
-      const stored = sessionStorage.getItem('selected-flights')
-      return stored
-        ? (JSON.parse(stored) as { outbound: string | null; return: string | null })
+  const [savedFlights] = useState(readFlightSelection)
+  const [storedOutboundFlight, setSelectedOutboundFlight] = useState<Flight | null>(
+    savedFlights.outboundFlight ?? null,
+  )
+  const [storedReturnFlight, setSelectedReturnFlight] = useState<Flight | null>(
+    savedFlights.returnFlight ?? null,
+  )
+  const hasValidSearch = Boolean(
+    search?.origin &&
+    search?.destination &&
+    search?.departureDate &&
+    (search.isOneWay || search.returnDate),
+  )
+  const outboundParams = search ? toOutboundFlightSearchParams(search) : {}
+  const returnParams = search ? toReturnFlightSearchParams(search) : null
+  const outboundQuery = useFlightSearchQuery(outboundParams, hasValidSearch)
+  const returnQuery = useFlightSearchQuery(
+    returnParams ?? {},
+    hasValidSearch && Boolean(returnParams),
+  )
+  const outboundCurrent =
+    storedOutboundFlight &&
+    outboundQuery.data?.find((flight) => flight.id === storedOutboundFlight.id)
+  const returnCurrent =
+    storedReturnFlight && returnQuery.data?.find((flight) => flight.id === storedReturnFlight.id)
+  const selectedOutboundFlight =
+    outboundQuery.isSuccess && !outboundQuery.isPlaceholderData
+      ? outboundCurrent
+        ? mapFlight(outboundCurrent)
         : null
-    } catch {
-      return null
-    }
-  })
-  const [selectedOutboundFlightId, setSelectedOutboundFlightId] = useState<string | null>(
-    outboundFlights.some(
-      (flight) =>
-        flight.id === savedFlights?.outbound &&
-        (!search || flight.travelClass === search.passengers.travelClass),
-    )
-      ? (savedFlights?.outbound ?? null)
-      : null,
-  )
-  const [selectedReturnFlightId, setSelectedReturnFlightId] = useState<string | null>(
-    returnFlights.some(
-      (flight) =>
-        flight.id === savedFlights?.return &&
-        (!search || flight.travelClass === search.passengers.travelClass),
-    )
-      ? (savedFlights?.return ?? null)
-      : null,
-  )
+      : storedOutboundFlight
+  const selectedReturnFlight =
+    returnQuery.isSuccess && !returnQuery.isPlaceholderData
+      ? returnCurrent
+        ? mapFlight(returnCurrent)
+        : null
+      : storedReturnFlight
   useEffect(() => {
     sessionStorage.setItem(
       'selected-flights',
-      JSON.stringify({ outbound: selectedOutboundFlightId, return: selectedReturnFlightId }),
+      JSON.stringify({
+        outbound: selectedOutboundFlight?.id ?? null,
+        return: selectedReturnFlight?.id ?? null,
+        outboundFlight: selectedOutboundFlight,
+        returnFlight: selectedReturnFlight,
+      }),
     )
-  }, [selectedOutboundFlightId, selectedReturnFlightId])
+  }, [selectedOutboundFlight, selectedReturnFlight])
   const [isFiltersOpen, setIsFiltersOpen] = useState(false)
   const [draftFilters, setDraftFilters] = useState<FlightFilters>(createDefaultFilters)
   const [appliedFilters, setAppliedFilters] = useState<FlightFilters>(createDefaultFilters)
 
   const isOutbound = direction === 'outbound'
-  // В тестовых данных взрослые и дети оплачивают билет, младенцы летят бесплатно.
-  const payingPassengers = search ? search.passengers.adults + search.passengers.children : 1
-  const matchesDemoRoute =
-    !search ||
-    (search.origin.trim().toLowerCase() === 'москва' &&
-      search.destination.trim().toLowerCase() === 'сочи')
-  const flights = matchesDemoRoute
-    ? (isOutbound ? outboundFlights : returnFlights).filter(
-        (flight) => !search || flight.travelClass === search.passengers.travelClass,
-      )
-    : []
+  const query = isOutbound ? outboundQuery : returnQuery
+  const flights = query.isPlaceholderData ? [] : (query.data ?? []).map(mapFlight)
   const filteredFlights = filterAndSortFlights(flights, appliedFilters)
   const airlines = Array.from(new Set(flights.map((flight) => flight.airline)))
   const activeFilterLabels = getActiveFilterLabels(appliedFilters)
-  const selectedFlightId = isOutbound ? selectedOutboundFlightId : selectedReturnFlightId
-  const selectFlight = isOutbound ? setSelectedOutboundFlightId : setSelectedReturnFlightId
-  const selectedOutboundFlight = outboundFlights.find(
-    (flight) => flight.id === selectedOutboundFlightId,
-  )
-  const selectedReturnFlight = returnFlights.find((flight) => flight.id === selectedReturnFlightId)
+  const selectedFlightId = (isOutbound ? selectedOutboundFlight : selectedReturnFlight)?.id ?? null
+  const selectFlight = (id: string) => {
+    const flight = flights.find((item) => item.id === id)
+    if (!flight) return
+    if (isOutbound) setSelectedOutboundFlight(flight)
+    else setSelectedReturnFlight(flight)
+  }
   const totalPrice =
-    ((selectedOutboundFlight?.price ?? 0) +
-      (search?.isOneWay ? 0 : (selectedReturnFlight?.price ?? 0))) *
-    payingPassengers
+    (selectedOutboundFlight?.totalPrice ?? 0) +
+    (search?.isOneWay ? 0 : (selectedReturnFlight?.totalPrice ?? 0))
   const formattedTotalPrice = formatPrice(totalPrice)
   const flightPriceDetails = (
     <div className="border-b border-[#e1e4e8] pb-3 text-xs">
@@ -223,14 +234,10 @@ function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
       {(selectedOutboundFlight || selectedReturnFlight) && (
         <div className="mt-1.5 space-y-1 text-xs leading-4 text-text-secondary">
           {selectedOutboundFlight && (
-            <p>
-              Туда: {formatPrice(selectedOutboundFlight.price)} × {payingPassengers}
-            </p>
+            <p>Туда: {formatPrice(selectedOutboundFlight.totalPrice ?? 0)}</p>
           )}
           {!search?.isOneWay && selectedReturnFlight && (
-            <p>
-              Обратно: {formatPrice(selectedReturnFlight.price)} × {payingPassengers}
-            </p>
+            <p>Обратно: {formatPrice(selectedReturnFlight.totalPrice ?? 0)}</p>
           )}
           {search?.passengers && <p>{formatFlightPassengers(search.passengers)}</p>}
         </div>
@@ -403,25 +410,42 @@ function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
           </div>
 
           <div className="mt-2 min-w-0 lg:col-start-1 lg:row-start-2">
-            {filteredFlights.length > 0 ? (
+            {!hasValidSearch ? (
+              <p role="alert">Вернитесь на главную и укажите параметры поиска.</p>
+            ) : query.isPending || query.isPlaceholderData ? (
+              <FlightList flights={[]} selectedFlightId={null} onSelect={selectFlight} isLoading />
+            ) : query.isError ? (
+              <div role="alert">
+                Не удалось загрузить рейсы.{' '}
+                <button type="button" onClick={() => void query.refetch()}>
+                  Повторить
+                </button>
+              </div>
+            ) : filteredFlights.length > 0 ? (
               <FlightList
                 key={`${direction}-${JSON.stringify(appliedFilters)}`}
                 flights={filteredFlights}
                 selectedFlightId={selectedFlightId}
                 onSelect={selectFlight}
                 groupPrice={!!search}
-                payingPassengers={payingPassengers}
+                payingPassengers={
+                  search
+                    ? search.passengers.adults +
+                      search.passengers.children +
+                      search.passengers.infants
+                    : 1
+                }
                 date={isOutbound ? search?.departureDate : search?.returnDate}
               />
             ) : (
               <div className="rounded-2xl border border-[#e1e4e8] bg-white px-5 py-12 text-center">
                 <h3 className="text-lg font-semibold">Рейсы не найдены</h3>
                 <p className="mt-2 text-sm text-text-secondary">
-                  {matchesDemoRoute
+                  {activeFilterLabels.length
                     ? 'Измени параметры фильтров или сбрось их.'
-                    : 'Тестовые рейсы доступны только по маршруту Москва - Сочи.'}
+                    : 'Попробуйте изменить маршрут или дату.'}
                 </p>
-                {matchesDemoRoute && activeFilterLabels.length > 0 && (
+                {activeFilterLabels.length > 0 && (
                   <button
                     type="button"
                     onClick={handleResetFilters}
@@ -452,13 +476,13 @@ function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
             <div className="mt-3 hidden space-y-2 text-sm lg:block" aria-label="Выбранные рейсы">
               <FlightSummary
                 title="Туда"
-                flight={selectedOutboundFlight}
+                flight={selectedOutboundFlight ?? undefined}
                 date={search?.departureDate}
               />
               {!search?.isOneWay && (
                 <FlightSummary
                   title="Обратно"
-                  flight={selectedReturnFlight}
+                  flight={selectedReturnFlight ?? undefined}
                   date={search?.returnDate}
                 />
               )}
@@ -476,6 +500,9 @@ function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
                 className="h-10 flex-none cursor-pointer rounded-xl border-0 bg-accent px-5 text-sm font-semibold text-text-primary hover:brightness-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-primary disabled:cursor-not-allowed disabled:bg-[#e7e9ec] disabled:text-text-secondary disabled:hover:brightness-100 lg:w-full"
                 type="button"
                 disabled={
+                  query.isPending ||
+                  query.isError ||
+                  query.isPlaceholderData ||
                   selectedFlightId === null ||
                   !filteredFlights.some((flight) => flight.id === selectedFlightId)
                 }

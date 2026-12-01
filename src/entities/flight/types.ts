@@ -41,7 +41,7 @@ export type FlightDto = {
   flightType?: string | null
   availableSeats: number
   price: string
-  totalPrice?: string
+  totalPrice: string
 }
 
 export type SearchFlightsParams = {

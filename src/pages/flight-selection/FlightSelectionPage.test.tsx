@@ -1,24 +1,99 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import FlightSelectionPage from './FlightSelectionPage'
 import TripSearchForm from '@/features/trip-search/TripSearchForm'
+import { outboundFlights, returnFlights } from './mockFlights'
+import type { Flight } from './types'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))
 
+function fixtureFlight(flight: Flight, passengers: { adults: number; children: number }) {
+  const timestamp = (time: string) => `2026-12-03T${time}:00Z`
+  return {
+    id: flight.id,
+    flightNumber: flight.code,
+    airlineCode: flight.code,
+    airlineName: flight.airline,
+    departureCity: flight.departure.city,
+    arrivalCity: flight.arrival.city,
+    departureAirport: flight.departure.airport,
+    arrivalAirport: flight.arrival.airport,
+    departureTime: timestamp(flight.departure.time),
+    arrivalTime: timestamp(flight.arrival.time),
+    durationMinutes: 225,
+    departureUtcOffsetMinutes: 0,
+    arrivalUtcOffsetMinutes: 0,
+    arrivalDayOffset: flight.arrivalDayOffset ?? 0,
+    stopsCount: flight.stops.length,
+    stops: flight.stops.map((stop) => ({
+      airport: stop.airport,
+      city: stop.city,
+      waitMinutes: stop.waitMinutes ?? 60,
+      utcOffsetMinutes: stop.utcOffsetMinutes ?? 0,
+    })),
+    segmentMinutes: flight.segmentMinutes,
+    hasBaggage: flight.baggage !== 'без багажа',
+    baggageWeightKg: Number.parseInt(flight.baggage) || null,
+    flightClass: flight.travelClass.toUpperCase(),
+    availableSeats: 100,
+    price: String(flight.price),
+    totalPrice: String(flight.price * (passengers.adults + 0.7 * passengers.children)),
+  }
+}
+async function renderFlightPage() {
+  if (!sessionStorage.getItem('trip-search'))
+    sessionStorage.setItem(
+      'trip-search',
+      JSON.stringify({
+        origin: 'Москва',
+        destination: 'Сочи',
+        departureDate: '2026-10-12',
+        returnDate: '2026-10-18',
+        isOneWay: false,
+        passengers: { adults: 1, children: 0, infants: 0, travelClass: 'economy' },
+      }),
+    )
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const params = new URL(String(input), 'http://localhost').searchParams
+    const inbound = params.get('origin') === 'Сочи'
+    const adults = Number(params.get('adultsCount') ?? 1)
+    const children = Number(params.get('childrenCount') ?? 0)
+    const items = (inbound ? returnFlights : outboundFlights).filter(
+      (flight) => flight.travelClass.toUpperCase() === params.get('flightClass'),
+    )
+    return new Response(
+      JSON.stringify(items.map((item) => fixtureFlight(item, { adults, children }))),
+      { status: 200 },
+    )
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = render(
+    <QueryClientProvider client={client}>
+      <FlightSelectionPage />
+    </QueryClientProvider>,
+  )
+  await waitFor(() => expect(screen.queryByLabelText('Загрузка рейсов')).not.toBeInTheDocument())
+  return view
+}
+
 describe('FlightSelectionPage', () => {
-  beforeEach(() => sessionStorage.clear())
+  beforeEach(() => {
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+  afterEach(() => vi.restoreAllMocks())
   it('показывает стоимость выбранного рейса в раскрытом составе поездки', async () => {
-    render(<FlightSelectionPage />)
+    await renderFlightPage()
     fireEvent.click(screen.getByRole('article', { name: 'Рейс Аэрофлот' }))
     const details = screen.getByText('Состав поездки').closest('details')!
     fireEvent.click(within(details).getByText('Состав поездки'))
     expect(await within(details).findByText(/Туда: 12 440 ₽/)).toBeInTheDocument()
   })
-  it('показывает цену за билет и рассчитывает итог для взрослых и детей без оплаты младенцев', () => {
+  it('показывает цену за билет и рассчитывает итог для взрослых и детей без оплаты младенцев', async () => {
     sessionStorage.setItem(
       'trip-search',
       JSON.stringify({
@@ -30,19 +105,19 @@ describe('FlightSelectionPage', () => {
         passengers: { adults: 3, children: 2, infants: 1, travelClass: 'economy' },
       }),
     )
-    render(<FlightSelectionPage />)
+    await renderFlightPage()
     const flight = screen.getByRole('article', { name: 'Рейс Аэрофлот' })
     expect(within(flight).getByText('12 440 ₽')).toBeInTheDocument()
     expect(within(flight).getByText('за билет')).toBeInTheDocument()
     fireEvent.click(flight)
-    expect(screen.getAllByText('62 200 ₽')).toHaveLength(3)
+    expect(screen.getAllByText('54 736 ₽')).toHaveLength(3)
     fireEvent.click(screen.getByRole('button', { name: /Фильтры и сортировка/ }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Цена до' }), {
       target: { value: '12000' },
     })
     expect(screen.queryByRole('article', { name: 'Рейс Аэрофлот' })).not.toBeInTheDocument()
   })
-  it('показывает рейсы выбранного класса в обоих направлениях', () => {
+  it('показывает рейсы выбранного класса в обоих направлениях', async () => {
     sessionStorage.setItem(
       'trip-search',
       JSON.stringify({
@@ -58,7 +133,7 @@ describe('FlightSelectionPage', () => {
       'selected-flights',
       JSON.stringify({ outbound: 'aeroflot-1', return: 'return-aeroflot-1' }),
     )
-    render(<FlightSelectionPage />)
+    await renderFlightPage()
     expect(screen.getByRole('heading', { name: '1 рейс' })).toBeInTheDocument()
     expect(screen.getByRole('article', { name: 'Рейс S7 Airlines' })).toBeInTheDocument()
     expect(screen.queryByRole('article', { name: 'Рейс Аэрофлот' })).not.toBeInTheDocument()
@@ -106,14 +181,14 @@ describe('FlightSelectionPage', () => {
     })
     unmount()
     fetchSpy.mockRestore()
-    render(<FlightSelectionPage />)
+    await renderFlightPage()
     expect(screen.getByText(/Москва → Сочи ·/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('article', { name: 'Рейс Аэрофлот' }))
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }))
     expect(screen.getByRole('status')).toHaveTextContent('Рейсы выбраны')
   })
-  it('отображает заголовок страницы', () => {
-    render(<FlightSelectionPage />)
+  it('отображает заголовок страницы', async () => {
+    await renderFlightPage()
 
     expect(
       screen.getByRole('heading', {
@@ -122,15 +197,17 @@ describe('FlightSelectionPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('отображает параметры поездки', () => {
-    render(<FlightSelectionPage />)
+  it('отображает параметры поездки', async () => {
+    await renderFlightPage()
 
-    expect(screen.getByText('Москва → Сочи · 12 октября · 2 взрослых · эконом')).toBeInTheDocument()
+    expect(
+      screen.getByText('Москва → Сочи · 12 октября · 1 пассажиров · эконом'),
+    ).toBeInTheDocument()
   })
-  it('отображает доступные рейсы', () => {
-    render(<FlightSelectionPage />)
+  it('отображает доступные рейсы', async () => {
+    await renderFlightPage()
 
-    expect(screen.getByText('8 рейсов')).toBeInTheDocument()
+    expect(screen.getByText('7 рейсов')).toBeInTheDocument()
     expect(screen.getAllByRole('article')).toHaveLength(3)
 
     expect(screen.getByText('Аэрофлот')).toBeInTheDocument()
@@ -138,8 +215,8 @@ describe('FlightSelectionPage', () => {
     expect(screen.getByText('Россия + Аэрофлот')).toBeInTheDocument()
   })
 
-  it('отображает итоговую стоимость поездки', () => {
-    render(<FlightSelectionPage />)
+  it('отображает итоговую стоимость поездки', async () => {
+    await renderFlightPage()
 
     expect(
       screen.getByRole('heading', {
@@ -151,8 +228,8 @@ describe('FlightSelectionPage', () => {
     expect(screen.getAllByText('0 ₽')).toHaveLength(2)
   })
 
-  it('обновляет итог при выборе другого рейса', () => {
-    render(<FlightSelectionPage />)
+  it('обновляет итог при выборе другого рейса', async () => {
+    await renderFlightPage()
 
     const pobedaCard = screen.getByRole('article', { name: 'Рейс Победа' })
 
@@ -161,8 +238,8 @@ describe('FlightSelectionPage', () => {
     expect(screen.getAllByText('9 840 ₽').length).toBeGreaterThanOrEqual(2)
   })
 
-  it('выбирает рейс из списка', () => {
-    render(<FlightSelectionPage />)
+  it('выбирает рейс из списка', async () => {
+    await renderFlightPage()
 
     const pobedaCard = screen.getByRole('article', { name: 'Рейс Победа' })
 
@@ -174,8 +251,8 @@ describe('FlightSelectionPage', () => {
     )
   })
 
-  it('показывает обратные рейсы после продолжения', () => {
-    render(<FlightSelectionPage />)
+  it('показывает обратные рейсы после продолжения', async () => {
+    await renderFlightPage()
 
     fireEvent.click(screen.getByRole('article', { name: 'Рейс Аэрофлот' }))
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }))
@@ -188,8 +265,8 @@ describe('FlightSelectionPage', () => {
     expect(screen.getByLabelText('Сочи → Москва')).toBeInTheDocument()
   })
 
-  it('сохраняет фильтры при закрытии и открытии панели', () => {
-    render(<FlightSelectionPage />)
+  it('сохраняет фильтры при закрытии и открытии панели', async () => {
+    await renderFlightPage()
 
     fireEvent.click(screen.getByRole('button', { name: /Фильтры и сортировка/ }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Цена от' }), {
@@ -201,8 +278,8 @@ describe('FlightSelectionPage', () => {
     expect(screen.getByRole('textbox', { name: 'Цена от' })).toHaveValue('12 000 ₽')
   })
 
-  it('закрывает фильтры по Escape и возвращает фокус на кнопку', () => {
-    render(<FlightSelectionPage />)
+  it('закрывает фильтры по Escape и возвращает фокус на кнопку', async () => {
+    await renderFlightPage()
 
     const filtersButton = screen.getByRole('button', { name: /Фильтры и сортировка/ })
 
@@ -216,21 +293,21 @@ describe('FlightSelectionPage', () => {
     expect(filtersButton).toHaveFocus()
   })
 
-  it('применяет фильтры и обновляет количество результатов', () => {
-    render(<FlightSelectionPage />)
+  it('применяет фильтры и обновляет количество результатов', async () => {
+    await renderFlightPage()
 
     fireEvent.click(screen.getByRole('button', { name: /Фильтры и сортировка/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Прямой' }))
-    expect(screen.getByRole('heading', { name: '4 рейса' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '3 рейса' })).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Фильтры и сортировка' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Закрыть фильтры' }))
 
-    expect(screen.getByRole('heading', { name: '4 рейса' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '3 рейса' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Фильтры и сортировка')).not.toBeInTheDocument()
   })
 
-  it('сортирует рейсы по цене', () => {
-    render(<FlightSelectionPage />)
+  it('сортирует рейсы по цене', async () => {
+    await renderFlightPage()
 
     fireEvent.click(screen.getByRole('button', { name: /Фильтры и сортировка/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Сначала дешевле' }))
@@ -239,8 +316,8 @@ describe('FlightSelectionPage', () => {
     expect(screen.getAllByRole('article')[0]).toHaveAccessibleName('Рейс Победа')
   })
 
-  it('сбрасывает фильтры и восстанавливает список рейсов', () => {
-    render(<FlightSelectionPage />)
+  it('сбрасывает фильтры и восстанавливает список рейсов', async () => {
+    await renderFlightPage()
 
     fireEvent.click(screen.getByRole('button', { name: /Фильтры и сортировка/ }))
     fireEvent.click(screen.getByRole('button', { name: 'С пересадкой' }))
@@ -250,15 +327,15 @@ describe('FlightSelectionPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Фильтры и сортировка/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Сбросить' }))
 
-    expect(screen.getByRole('heading', { name: '8 рейсов' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '7 рейсов' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'С пересадкой' })).toHaveAttribute(
       'aria-pressed',
       'false',
     )
   })
 
-  it('показывает пустое состояние, если рейсы не найдены', () => {
-    render(<FlightSelectionPage />)
+  it('показывает пустое состояние, если рейсы не найдены', async () => {
+    await renderFlightPage()
 
     fireEvent.click(screen.getByRole('button', { name: /Фильтры и сортировка/ }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Цена от' }), {
@@ -271,10 +348,10 @@ describe('FlightSelectionPage', () => {
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Продолжить' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Сбросить фильтры' }))
-    expect(screen.getByRole('heading', { name: '8 рейсов' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '7 рейсов' })).toBeInTheDocument()
   })
 
-  it('показывает выбранные рейсы туда и обратно в блоке поездки', () => {
+  it('показывает выбранные рейсы туда и обратно в блоке поездки', async () => {
     sessionStorage.setItem(
       'trip-search',
       JSON.stringify({
@@ -286,7 +363,7 @@ describe('FlightSelectionPage', () => {
         passengers: { adults: 2, children: 0, infants: 0, travelClass: 'economy' },
       }),
     )
-    render(<FlightSelectionPage />)
+    await renderFlightPage()
     fireEvent.click(screen.getByRole('article', { name: 'Рейс Победа' }))
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }))
     fireEvent.click(screen.getByRole('article', { name: 'Рейс Аэрофлот' }))
@@ -300,8 +377,8 @@ describe('FlightSelectionPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Рейсы выбраны')
   })
 
-  it('сохраняет выбранный рейс, скрытый фильтрами', () => {
-    render(<FlightSelectionPage />)
+  it('сохраняет выбранный рейс, скрытый фильтрами', async () => {
+    await renderFlightPage()
 
     fireEvent.click(screen.getByRole('article', { name: 'Рейс Аэрофлот' }))
 
@@ -317,7 +394,7 @@ describe('FlightSelectionPage', () => {
     expect(screen.getAllByText('12 440 ₽')).toHaveLength(2)
   })
 
-  it('пропускает обратный рейс и его стоимость для поездки в одну сторону', () => {
+  it('пропускает обратный рейс и его стоимость для поездки в одну сторону', async () => {
     sessionStorage.setItem(
       'trip-search',
       JSON.stringify({
@@ -329,7 +406,7 @@ describe('FlightSelectionPage', () => {
         passengers: { adults: 2, children: 0, infants: 0, travelClass: 'economy' },
       }),
     )
-    render(<FlightSelectionPage />)
+    await renderFlightPage()
     fireEvent.click(screen.getByRole('article', { name: 'Рейс Аэрофлот' }))
     expect(screen.getAllByText('24 880 ₽')).toHaveLength(3)
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }))
@@ -338,8 +415,8 @@ describe('FlightSelectionPage', () => {
     sessionStorage.removeItem('trip-search')
   })
 
-  it('возвращает к выбранному рейсу туда', () => {
-    render(<FlightSelectionPage />)
+  it('возвращает к выбранному рейсу туда', async () => {
+    await renderFlightPage()
     fireEvent.click(screen.getByRole('article', { name: 'Рейс Победа' }))
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }))
     fireEvent.click(screen.getByRole('button', { name: 'Назад' }))
