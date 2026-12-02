@@ -5,7 +5,7 @@ import type { BookingTrip } from '@/pages/booking-progress/bookingData'
 import { saveBooking } from '@/pages/booking-progress/bookingData'
 import { clearDraft } from '@/pages/my-trips/tripDraft'
 import { getTripFlightPrice } from '@/pages/hotel-selection/tripFlightPrice'
-import { getRoomNightlyTotal } from '@/pages/hotel-selection/roomSelection'
+import { getRoomStayTotal } from '@/pages/hotel-selection/roomSelection'
 import {
   formatTransferDate,
   getArrivalDate,
@@ -104,7 +104,7 @@ function TripReviewPage() {
   const returnTime = schedule?.returnTime || getDefaultReturnTime(trip.inbound?.departure.time)
   const subtotal =
     getTripFlightPrice() +
-    getRoomNightlyTotal(trip.rooms) * (trip.nights ?? 0) +
+    getRoomStayTotal(trip.rooms, trip.nights) +
     (trip.insurancePrice ?? 0) +
     (option?.price ?? 0) * (transfer?.roundTrip ? 2 : 1)
   const serviceFee = getMockServiceFee(subtotal)
@@ -122,7 +122,7 @@ function TripReviewPage() {
             {
               id: 'hotel',
               name: 'Отель',
-              price: getRoomNightlyTotal(trip.rooms) * (trip.nights ?? 0),
+              price: getRoomStayTotal(trip.rooms, trip.nights),
             },
           ]
         : []),

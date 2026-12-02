@@ -39,6 +39,7 @@ const LAST_SEARCH_STORAGE_KEY = 'last-trip-search'
 const DOWNSTREAM_SESSION_KEYS = [
   'selected-flights',
   'selected-room',
+  'selected-hotel',
   'selected-insurance',
   'hotel-period',
   'insurance-period',

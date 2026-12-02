@@ -19,12 +19,14 @@ function HotelCard({
         onClick={() => onSelect(hotel)}
         className={`flex min-w-0 cursor-pointer flex-col gap-4 rounded-xl border bg-white p-4 hover:shadow-sm @min-[650px]:flex-row ${selected ? 'border-2 border-text-primary' : 'border-[#e1e4e8]'}`}
       >
-        <img
-          src={hotel.image}
-          alt="Пример фотографии отеля"
-          loading="lazy"
-          className="h-36 w-full shrink-0 rounded-lg bg-[#f2f3f4] object-cover @min-[650px]:h-28 @min-[650px]:w-40"
-        />
+        {hotel.image && (
+          <img
+            src={hotel.image}
+            alt={`Фотография отеля ${hotel.name}`}
+            loading="lazy"
+            className="h-36 w-full shrink-0 rounded-lg bg-[#f2f3f4] object-cover @min-[650px]:h-28 @min-[650px]:w-40"
+          />
+        )}
         <div className="min-w-0 flex-1">
           <h3 className="break-words text-base font-semibold">{hotel.name}</h3>
           <p className="mt-1 text-sm text-text-secondary">
@@ -46,7 +48,7 @@ function HotelCard({
             unit="за ночь"
             align="container"
             from
-            total={nights && nights > 1 ? hotel.price * nights : null}
+            total={nights && nights > 1 ? (hotel.totalPrice ?? null) : null}
             totalLabel="за проживание"
           />
           <button

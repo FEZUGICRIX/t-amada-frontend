@@ -79,11 +79,13 @@ function HotelDetailsDialog({
             ×
           </button>
         </div>
-        <img
-          src={hotel.image}
-          alt="Пример фотографии отеля"
-          className="mt-5 h-48 w-full rounded-xl bg-[#f2f3f4] object-cover sm:h-56"
-        />
+        {hotel.image && (
+          <img
+            src={hotel.image}
+            alt={`Фотография отеля ${hotel.name}`}
+            className="mt-5 h-48 w-full rounded-xl bg-[#f2f3f4] object-cover sm:h-56"
+          />
+        )}
         <h3 className="mt-5 text-base font-semibold">Об отеле</h3>
         <p className="mt-2 text-sm leading-6 text-text-secondary">{hotel.details}</p>
         <h3 className="mt-5 text-base font-semibold">Удобства и услуги</h3>

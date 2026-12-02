@@ -1,18 +1,22 @@
 import { Link, useParams } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import BookingSteps from '@/shared/BookingSteps'
 import formatPrice from '@/pages/flight-selection/formatPrice'
 import { hotels } from './hotels'
 import RoomCard from './RoomCard'
-import { getRoomsForHotel, type Room } from './rooms'
+import type { Room } from './rooms'
+import { useHotelRoomsQuery } from '@/entities/hotel'
+import { mapHotelRoom } from './hotelApiAdapter'
+import { readTripPeriod } from '@/shared/tripPeriodData'
 import { getTripFlightPrice } from './tripFlightPrice'
 import { readHotelNights } from '@/shared/tripPeriodData'
 import { FlightPriceRow, HotelRoomsPriceRow } from '@/shared/TripPriceRows'
 import TripBackground from '@/shared/TripBackground'
 import { clearTransfer } from '@/pages/transfer/transferSelection'
 import {
+  getSelectedHotel,
   getRoomCapacity,
-  getRoomNightlyTotal,
+  getRoomStayTotal,
   getTripPassengerCount,
   readRoomSelection,
   resolveSelectedRooms,
@@ -21,8 +25,35 @@ import {
 
 function HotelRoomsPage({ onContinue }: { onContinue?: () => void }) {
   const { hotelId } = useParams({ from: '/hotels/$hotelId/rooms' })
-  const hotel = hotels.find((item) => item.id === hotelId)
-  const rooms = hotel ? getRoomsForHotel(hotel.price) : []
+  const [hotel] = useState(() => {
+    try {
+      const chosen = JSON.parse(sessionStorage.getItem('selected-hotel') || 'null') as
+        (typeof hotels)[number] | null
+      return chosen?.id === hotelId
+        ? chosen
+        : getSelectedHotel(readRoomSelection())?.id === hotelId
+          ? getSelectedHotel(readRoomSelection())
+          : hotels.find((item) => item.id === hotelId)
+    } catch {
+      return hotels.find((item) => item.id === hotelId)
+    }
+  })
+  const [period] = useState(() => {
+    try {
+      return readTripPeriod(
+        'hotel-period',
+        JSON.parse(sessionStorage.getItem('trip-search') || 'null'),
+      )
+    } catch {
+      return { start: null, end: null }
+    }
+  })
+  const roomQuery = useHotelRoomsQuery(
+    hotelId,
+    { checkIn: period.start ?? undefined, checkOut: period.end ?? undefined },
+    Boolean(hotel && period.start && period.end),
+  )
+  const rooms = (roomQuery.data ?? []).map(mapHotelRoom)
   const [capacity, setCapacity] = useState<'all' | '1' | '2'>('all')
   const [suiteOnly, setSuiteOnly] = useState(false)
   const [continued, setContinued] = useState(false)
@@ -37,10 +68,37 @@ function HotelRoomsPage({ onContinue }: { onContinue?: () => void }) {
       (capacity === 'all' || room.capacity === Number(capacity)) &&
       (!suiteOnly || room.category === 'suite'),
   )
-  const selected = resolveSelectedRooms(selection)
+  useEffect(() => {
+    if (!selection || !hotel || !roomQuery.isSuccess) return
+    const refreshed = selection.rooms.map((item) => {
+      const current = roomQuery.data.find((room) => room.id === item.roomId)
+      return current && item.quantity <= current.availableRooms
+        ? { roomId: current.id, quantity: item.quantity, room: mapHotelRoom(current) }
+        : null
+    })
+    if (refreshed.some((item) => item === null)) {
+      sessionStorage.removeItem('selected-room')
+      clearTransfer()
+      return
+    }
+    sessionStorage.setItem(
+      'selected-room',
+      JSON.stringify({
+        hotelId,
+        hotel,
+        checkIn: period.start,
+        checkOut: period.end,
+        rooms: refreshed,
+      }),
+    )
+  }, [selection, hotel, hotelId, period.start, period.end, roomQuery.data, roomQuery.isSuccess])
+  const selected = resolveSelectedRooms(selection).map((item) => ({
+    ...item,
+    room: rooms.find((room) => room.id === item.room.id) ?? item.room,
+  }))
   const passengerCount = getTripPassengerCount()
   const totalCapacity = getRoomCapacity(selected)
-  const nightlyTotal = getRoomNightlyTotal(selected)
+  const stayTotal = getRoomStayTotal(selected, nights)
   const enoughCapacity = totalCapacity >= passengerCount
   function changeRoom(room: Room, quantity: number) {
     try {
@@ -52,11 +110,15 @@ function HotelRoomsPage({ onContinue }: { onContinue?: () => void }) {
     } catch {
       clearTransfer()
     }
+    if (!hotel || quantity < 0 || (room.availableRooms != null && quantity > room.availableRooms))
+      return
     const nextRooms = [
       ...(selection?.rooms ?? []).filter((item) => item.roomId !== room.id),
-      ...(quantity > 0 ? [{ roomId: room.id, quantity }] : []),
+      ...(quantity > 0 ? [{ roomId: room.id, quantity, room }] : []),
     ]
-    const next = nextRooms.length ? { hotelId, rooms: nextRooms } : null
+    const next = nextRooms.length
+      ? { hotelId, hotel, checkIn: period.start, checkOut: period.end, rooms: nextRooms }
+      : null
     setSelection(next)
     setContinued(false)
     if (next) sessionStorage.setItem('selected-room', JSON.stringify(next))
@@ -127,6 +189,19 @@ function HotelRoomsPage({ onContinue }: { onContinue?: () => void }) {
                 </div>
               </div>
               <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+                {!period.start || !period.end ? (
+                  <p role="alert">Вернитесь к отелям и выберите даты проживания.</p>
+                ) : (
+                  roomQuery.isPending && <p role="status">Загружаем номера...</p>
+                )}
+                {roomQuery.isError && (
+                  <p role="alert">
+                    Не удалось загрузить номера.{' '}
+                    <button type="button" onClick={() => void roomQuery.refetch()}>
+                      Повторить
+                    </button>
+                  </p>
+                )}
                 <div className="mt-3 flex flex-col gap-2" aria-label="Список номеров">
                   {filtered.map((room) => (
                     <RoomCard
@@ -140,7 +215,7 @@ function HotelRoomsPage({ onContinue }: { onContinue?: () => void }) {
                     />
                   ))}
                 </div>
-                {filtered.length === 0 && (
+                {!roomQuery.isPending && !roomQuery.isError && filtered.length === 0 && (
                   <div className="mt-3 rounded-xl border border-[#e1e4e8] p-8 text-center">
                     <p>Номера не найдены</p>
                     <button
@@ -198,13 +273,44 @@ function HotelRoomsPage({ onContinue }: { onContinue?: () => void }) {
                 <strong>
                   {selected.length > 0 && !nights
                     ? 'Укажите даты'
-                    : formatPrice(flightPrice + nightlyTotal * (nights ?? 0))}
+                    : formatPrice(flightPrice + stayTotal)}
                 </strong>
               </div>
               <button
                 type="button"
-                disabled={!selected.length || !nights || !enoughCapacity}
-                onClick={() => (onContinue ? onContinue() : setContinued(true))}
+                disabled={
+                  !selected.length ||
+                  !nights ||
+                  !enoughCapacity ||
+                  roomQuery.isPending ||
+                  roomQuery.isError ||
+                  selected.some(
+                    ({ room, quantity }) =>
+                      !rooms.some(
+                        (available) =>
+                          available.id === room.id && quantity <= (available.availableRooms ?? 0),
+                      ),
+                  )
+                }
+                onClick={() => {
+                  if (!hotel) return
+                  sessionStorage.setItem(
+                    'selected-room',
+                    JSON.stringify({
+                      hotelId,
+                      hotel,
+                      checkIn: period.start,
+                      checkOut: period.end,
+                      rooms: selected.map(({ room, quantity }) => ({
+                        roomId: room.id,
+                        quantity,
+                        room,
+                      })),
+                    }),
+                  )
+                  if (onContinue) onContinue()
+                  else setContinued(true)
+                }}
                 className="mt-3 h-10 w-full rounded-xl bg-accent text-sm font-semibold disabled:cursor-not-allowed disabled:bg-[#e7e9ec] disabled:text-text-secondary"
               >
                 Продолжить
