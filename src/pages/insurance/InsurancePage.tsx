@@ -3,9 +3,9 @@ import { useRef, useState } from 'react'
 import BookingSteps from '@/shared/BookingSteps'
 import formatPrice from '@/pages/flight-selection/formatPrice'
 import { getTripFlightPrice } from '@/pages/hotel-selection/tripFlightPrice'
-import { hotels } from '@/pages/hotel-selection/hotels'
 import {
-  getRoomNightlyTotal,
+  getSelectedHotel,
+  getRoomStayTotal,
   readRoomSelection,
   resolveSelectedRooms,
 } from '@/pages/hotel-selection/roomSelection'
@@ -44,7 +44,7 @@ function InsurancePage() {
   const [trip] = useState(() => {
     try {
       const selection = readRoomSelection()
-      const hotel = hotels.find((item) => item.id === selection?.hotelId)
+      const hotel = getSelectedHotel(selection)
       const rooms = resolveSelectedRooms(selection)
       return { hotel, rooms, flightPrice: getTripFlightPrice() }
     } catch {
@@ -61,8 +61,7 @@ function InsurancePage() {
     ? getInsurancePrice(selected.price, insurancePeriod, search)
     : null
   const nights = readHotelNights()
-  const total =
-    trip.flightPrice + getRoomNightlyTotal(trip.rooms) * (nights ?? 0) + (insurancePrice ?? 0)
+  const total = trip.flightPrice + getRoomStayTotal(trip.rooms, nights) + (insurancePrice ?? 0)
   function selectPlan(id: string) {
     setSelectedId(id)
     sessionStorage.setItem('selected-insurance', id)

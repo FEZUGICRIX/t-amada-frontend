@@ -21,8 +21,11 @@ function RoomCard({
       className={`flex min-w-0 flex-col gap-4 rounded-xl border bg-white p-4 hover:shadow-sm sm:flex-row ${quantity ? 'border-2 border-text-primary' : 'cursor-pointer border-[#e1e4e8]'}`}
     >
       <img
-        src="https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=480&q=75"
-        alt="Пример номера"
+        src={
+          room.imageUrl ??
+          'https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=480&q=75'
+        }
+        alt={room.imageUrl ? `Фотография номера ${room.name}` : 'Пример номера'}
         loading="lazy"
         className="h-36 w-full shrink-0 rounded-lg bg-[#f2f3f4] object-cover sm:h-28 sm:w-40"
       />
@@ -32,12 +35,19 @@ function RoomCard({
           До {room.capacity} {room.capacity === 1 ? 'гостя' : 'гостей'}
         </p>
         <p className="mt-2 text-xs text-text-secondary">{room.amenities.join(' · ')}</p>
+        {(room.breakfast || room.freeCancellation) && (
+          <p className="mt-1 text-xs text-text-secondary">
+            {[room.breakfast && 'Завтрак включён', room.freeCancellation && 'Бесплатная отмена']
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        )}
       </div>
       <div className="flex items-end justify-between gap-3 sm:flex-col">
         <CardPrice
           price={room.price}
           unit="за ночь"
-          total={nights && nights > 1 ? room.price * nights : null}
+          total={nights && nights > 1 ? (room.totalPrice ?? room.price * nights) : null}
           totalLabel="за проживание"
         />
         {quantity > 0 ? (
@@ -59,6 +69,7 @@ function RoomCard({
             <button
               type="button"
               aria-label={`Увеличить количество: ${room.name}`}
+              disabled={room.availableRooms != null && quantity >= room.availableRooms}
               onClick={() => onChange(room, quantity + 1)}
               className="grid size-9 cursor-pointer place-items-center rounded-xl bg-accent text-lg font-semibold hover:brightness-95 focus-visible:outline-2"
             >

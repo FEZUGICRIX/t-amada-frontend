@@ -13,7 +13,12 @@ import HotelFiltersPanel from './HotelFiltersPanel'
 import FilterTrigger from '@/shared/FilterTrigger'
 import { defaultHotelFilters, filterHotels, type HotelFilters } from './hotelFilters'
 import HotelDetailsDialog from './HotelDetailsDialog'
-import { getRoomNightlyTotal, readRoomSelection, resolveSelectedRooms } from './roomSelection'
+import {
+  getSelectedHotel,
+  getRoomStayTotal,
+  readRoomSelection,
+  resolveSelectedRooms,
+} from './roomSelection'
 import TripPeriodPicker from '@/shared/TripPeriod'
 import { formatTripPeriod, getNights, readTripPeriod } from '@/shared/tripPeriodData'
 import { FlightPriceRow, HotelRoomsPriceRow } from '@/shared/TripPriceRows'
@@ -25,7 +30,6 @@ function HotelSelectionPage() {
   const [visibleCount, setVisibleCount] = useState(3)
   const [savedRoom, setSavedRoom] = useState(readRoomSelection)
   const selectedRooms = resolveSelectedRooms(savedRoom)
-  const nightlyTotal = getRoomNightlyTotal(selectedRooms)
   const [detailsHotel, setDetailsHotel] = useState<Hotel | null>(null)
   const [filters, setFilters] = useState<HotelFilters>(defaultHotelFilters)
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -83,6 +87,7 @@ function HotelSelectionPage() {
       : automatic
   })
   const nights = getNights(hotelPeriod)
+  const stayTotal = getRoomStayTotal(selectedRooms, nights)
   const searchParams = trip.search
     ? makeHotelSearchParams(
         trip.search.destination,
@@ -96,8 +101,10 @@ function HotelSelectionPage() {
   )
   const hotelList = hotelQuery.isPlaceholderData ? [] : (hotelQuery.data ?? []).map(mapHotel)
   const filteredHotels = filterHotels(hotelList, { ...filters, freeCancellation: false })
-  const selectedHotel = hotelList.find((hotel) => hotel.id === savedRoom?.hotelId) ?? null
-  const [roomsUnavailable, setRoomsUnavailable] = useState(false)
+  const selectedHotel =
+    hotelList.find((hotel) => hotel.id === savedRoom?.hotelId) ??
+    getSelectedHotel(savedRoom) ??
+    null
   useEffect(() => {
     const element = loaderRef.current
     if (
@@ -177,11 +184,6 @@ function HotelSelectionPage() {
         </p>
         <BookingSteps current={1} />
       </div>
-      {roomsUnavailable && (
-        <p role="status" className="mt-4 rounded-xl bg-[#fff7d6] p-3 text-sm">
-          Выбор номеров пока подключается.
-        </p>
-      )}
       {transferRemoved && (
         <p role="status" className="mt-4 rounded-xl bg-[#fff7d6] p-3 text-sm">
           Отель удалён, выбранный трансфер тоже удалён.
@@ -196,6 +198,12 @@ function HotelSelectionPage() {
             period={hotelPeriod}
             errorAttempt={periodError}
             onChange={(period) => {
+              if (period.start !== hotelPeriod.start || period.end !== hotelPeriod.end) {
+                sessionStorage.removeItem('selected-room')
+                sessionStorage.removeItem('selected-hotel')
+                setSavedRoom(null)
+                setTransferRemoved(clearTransfer())
+              }
               setHotelPeriod(period)
               if (period.start && period.end) setPeriodError(0)
               sessionStorage.setItem('hotel-period', JSON.stringify(period))
@@ -308,7 +316,7 @@ function HotelSelectionPage() {
             <strong>
               {selectedRooms.length > 0 && !nights
                 ? 'Укажите даты'
-                : formatPrice(price + nightlyTotal * (nights ?? 0))}
+                : formatPrice(price + stayTotal)}
             </strong>
           </div>
         </aside>
@@ -324,8 +332,8 @@ function HotelSelectionPage() {
               periodRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
               return false
             }
-            setRoomsUnavailable(true)
-            return false
+            sessionStorage.setItem('selected-hotel', JSON.stringify(detailsHotel))
+            return true
           }}
         />
       )}

@@ -1,7 +1,7 @@
 import formatPrice from '@/pages/flight-selection/formatPrice'
 import { getTripFlightDetails, getTripFlightPrice } from '@/pages/hotel-selection/tripFlightPrice'
 import { formatFlightPassengers } from './flightPriceDescription'
-import type { SelectedRoom } from '@/pages/hotel-selection/roomSelection'
+import { getRoomStayTotal, type SelectedRoom } from '@/pages/hotel-selection/roomSelection'
 
 function Row({
   label,
@@ -80,14 +80,15 @@ export function HotelRoomsPriceRow({
   rooms: SelectedRoom[]
   nights: number | null
 }) {
-  const total = rooms.reduce((sum, { room, quantity }) => sum + room.price * quantity, 0)
+  const total = getRoomStayTotal(rooms, nights)
   return (
     <Row
       label="Отель"
-      price={nights ? formatPrice(total * nights) : 'Укажите даты'}
-      details={rooms.map(
-        ({ room, quantity }) =>
-          `${room.name}: ${formatPrice(room.price)} × ${quantity} × ${nights ?? 'укажите даты'}${nights ? ' ноч.' : ''} = ${nights ? formatPrice(room.price * quantity * nights) : 'укажите даты'}`,
+      price={nights ? formatPrice(total) : 'Укажите даты'}
+      details={rooms.map(({ room, quantity }) =>
+        room.totalPrice != null && nights
+          ? `${room.name}: ${formatPrice(room.totalPrice)} × ${quantity} = ${formatPrice(room.totalPrice * quantity)}`
+          : `${room.name}: ${formatPrice(room.price)} × ${quantity} × ${nights ?? 'укажите даты'}${nights ? ' ноч.' : ''} = ${nights ? formatPrice(room.price * quantity * nights) : 'укажите даты'}`,
       )}
     />
   )

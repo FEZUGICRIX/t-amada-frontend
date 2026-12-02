@@ -2,6 +2,11 @@ export type Room = {
   id: string
   name: string
   capacity: number
+  availableRooms?: number
+  totalPrice?: number
+  imageUrl?: string | null
+  breakfast?: boolean
+  freeCancellation?: boolean
   category: 'standard' | 'suite'
   amenities: string[]
   price: number

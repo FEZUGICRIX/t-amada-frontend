@@ -1,6 +1,6 @@
-import { hotels } from '@/pages/hotel-selection/hotels'
 import {
-  getRoomNightlyTotal,
+  getSelectedHotel,
+  getRoomStayTotal,
   readRoomSelection,
   resolveSelectedRooms,
 } from '@/pages/hotel-selection/roomSelection'
@@ -45,7 +45,7 @@ export function readTransferTrip() {
     search = null
   }
   const selection = readRoomSelection()
-  const hotel = hotels.find((item) => item.id === selection?.hotelId)
+  const hotel = getSelectedHotel(selection)
   const rooms = resolveSelectedRooms(selection)
   const insurance = insurancePlans.find(
     (item) => item.id === sessionStorage.getItem('selected-insurance'),
@@ -64,8 +64,7 @@ export function readTransferTrip() {
     passengers,
     nights,
     insurancePrice,
-    total:
-      getTripFlightPrice() + getRoomNightlyTotal(rooms) * (nights ?? 0) + (insurancePrice ?? 0),
+    total: getTripFlightPrice() + getRoomStayTotal(rooms, nights) + (insurancePrice ?? 0),
   }
 }
 

@@ -19,6 +19,8 @@ export type HotelRoomDto = {
   hotelId: string
   name: string
   imageUrl: string | null
+  category: 'STANDARD' | 'SUITE'
+  totalCapacity: number
   capacityAdults: number
   capacityChildren: number
   hasBreakfast: boolean

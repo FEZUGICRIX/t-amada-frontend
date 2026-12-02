@@ -94,4 +94,35 @@ describe('Даты проживания', () => {
     expect(sessionStorage.getItem('selected-flights')).toContain('aeroflot-1')
     expect(navigate).toHaveBeenCalledWith({ to: '/insurance' })
   })
+  it('сбрасывает выбранный номер при изменении дат проживания', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-02T09:00:00Z'))
+    sessionStorage.setItem(
+      'trip-search',
+      JSON.stringify({
+        destination: 'Сочи',
+        isOneWay: true,
+        passengers: { adults: 1, children: 0, infants: 0 },
+      }),
+    )
+    sessionStorage.setItem(
+      'hotel-period',
+      JSON.stringify({ start: '2026-12-03', end: '2026-12-05' }),
+    )
+    sessionStorage.setItem(
+      'selected-room',
+      JSON.stringify({ hotelId: 'sea-galaxy', roomId: 'standard-single' }),
+    )
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <HotelSelectionPage />
+      </QueryClientProvider>,
+    )
+    const calendar = screen.getByRole('group', { name: 'Выбор даты' })
+    fireEvent.click(within(calendar).getByRole('button', { name: '4 декабря 2026' }))
+    expect(sessionStorage.getItem('selected-room')).toBeNull()
+    vi.useRealTimers()
+  })
 })
