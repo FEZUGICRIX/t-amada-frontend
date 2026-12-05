@@ -63,6 +63,7 @@ describe('API рейсов', () => {
       .mockResolvedValue(new Response(JSON.stringify([dto]), { status: 200 }))
     renderPage()
     await screen.findByRole('article', { name: 'Рейс Аэрофлот' })
+    expect(screen.getByText('SU-1')).toBeInTheDocument()
     expect(screen.getByText('08:30')).toBeInTheDocument()
     expect(screen.getByText('27 000 ₽')).toBeInTheDocument()
     const url = new URL(String(request.mock.calls[0][0]), 'http://localhost')
@@ -81,6 +82,14 @@ describe('API рейсов', () => {
     renderPage()
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить рейсы')
   })
+  it('показывает карточку, если номер рейса отсутствует', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify([{ ...dto, flightNumber: null }]), { status: 200 }),
+    )
+    renderPage()
+    expect(await screen.findByRole('article', { name: 'Рейс Аэрофлот' })).toBeInTheDocument()
+    expect(screen.queryByText('SU-1')).not.toBeInTheDocument()
+  })
   it('выбирает обратный рейс и передаёт обе суммы дальше', async () => {
     sessionStorage.setItem(
       'trip-search',
@@ -96,6 +105,7 @@ describe('API рейсов', () => {
     const inbound = {
       ...dto,
       id: 'real-flight-2',
+      flightNumber: 'SU-2',
       airlineName: 'Обратный',
       departureCity: 'Сочи',
       arrivalCity: 'Москва',
@@ -114,6 +124,7 @@ describe('API рейсов', () => {
     fireEvent.click(await screen.findByRole('article', { name: 'Рейс Аэрофлот' }))
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }))
     fireEvent.click(await screen.findByRole('article', { name: 'Рейс Обратный' }))
+    expect(screen.getByText('SU-2')).toBeInTheDocument()
     await waitFor(() => {
       const selection = JSON.parse(sessionStorage.getItem('selected-flights')!)
       expect(selection.outbound).toBe('real-flight-1')
