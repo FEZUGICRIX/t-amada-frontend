@@ -64,6 +64,7 @@ describe('API рейсов', () => {
     renderPage()
     await screen.findByRole('article', { name: 'Рейс Аэрофлот' })
     expect(screen.getByText('SU-1')).toBeInTheDocument()
+    expect(screen.getAllByText('03.12.26')).toHaveLength(2)
     expect(screen.getByText('08:30')).toBeInTheDocument()
     expect(screen.getByText('27 000 ₽')).toBeInTheDocument()
     const url = new URL(String(request.mock.calls[0][0]), 'http://localhost')
@@ -81,6 +82,26 @@ describe('API рейсов', () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
     renderPage()
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить рейсы')
+  })
+  it('показывает местные даты при перелёте через полночь и смене часового пояса', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            ...dto,
+            departureTime: '2026-12-03T20:30:00Z',
+            arrivalTime: '2026-12-03T23:00:00Z',
+            arrivalUtcOffsetMinutes: 300,
+            arrivalDayOffset: 1,
+          },
+        ]),
+        { status: 200 },
+      ),
+    )
+    renderPage()
+    expect(await screen.findByText('03.12.26')).toBeInTheDocument()
+    expect(screen.getByText('04.12.26')).toBeInTheDocument()
+    expect(screen.queryByText('+1 день')).not.toBeInTheDocument()
   })
   it('показывает карточку, если номер рейса отсутствует', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -111,6 +132,8 @@ describe('API рейсов', () => {
       arrivalCity: 'Москва',
       departureAirport: 'AER',
       arrivalAirport: 'SVO',
+      departureTime: '2026-12-05T05:30:00Z',
+      arrivalTime: '2026-12-05T09:00:00Z',
       totalPrice: '30000.00',
     }
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -125,6 +148,7 @@ describe('API рейсов', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }))
     fireEvent.click(await screen.findByRole('article', { name: 'Рейс Обратный' }))
     expect(screen.getByText('SU-2')).toBeInTheDocument()
+    expect(screen.getAllByText('05.12.26')).toHaveLength(2)
     await waitFor(() => {
       const selection = JSON.parse(sessionStorage.getItem('selected-flights')!)
       expect(selection.outbound).toBe('real-flight-1')

@@ -64,7 +64,7 @@ describe('FlightCard', () => {
     expect(route).toHaveTextContent('Следующий вылет 07:15 · 2 декабря')
     expect(route).toHaveTextContent('Прилёт 10:25 · 2 декабря')
     expect(route).toHaveTextContent('Следующий вылет 11:15 · 2 декабря')
-    expect(screen.getByText('+1 день')).toBeInTheDocument()
+    expect(screen.queryByText('+1 день')).not.toBeInTheDocument()
   })
   it('позволяет выбрать рейс с клавиатуры', async () => {
     const user = userEvent.setup()
