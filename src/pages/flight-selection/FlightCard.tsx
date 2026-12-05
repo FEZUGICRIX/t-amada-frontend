@@ -20,6 +20,17 @@ function getStopsLabel(stopsCount: number) {
   return `${stopsCount} ${form === 'one' ? 'пересадка' : form === 'few' ? 'пересадки' : 'пересадок'}`
 }
 
+function formatLocalDate(timestamp: string, offsetMinutes: number): string | null {
+  const time = Date.parse(timestamp)
+  if (!Number.isFinite(time) || !Number.isFinite(offsetMinutes)) return null
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: '2-digit',
+    timeZone: 'UTC',
+  }).format(new Date(time + offsetMinutes * 60_000))
+}
+
 function FlightCard({
   flight,
   isSelected,
@@ -31,6 +42,12 @@ function FlightCard({
   const className = flight.travelClass === 'economy' ? 'эконом' : 'бизнес'
 
   const baggageLabel = flight.baggage === 'без багажа' ? flight.baggage : `багаж ${flight.baggage}`
+  const departureDate = flight.apiData
+    ? formatLocalDate(flight.apiData.departureTime, flight.apiData.departureUtcOffsetMinutes)
+    : null
+  const arrivalDate = flight.apiData
+    ? formatLocalDate(flight.apiData.arrivalTime, flight.apiData.arrivalUtcOffsetMinutes)
+    : null
 
   return (
     <article
@@ -62,6 +79,9 @@ function FlightCard({
             <p className="text-[11px] leading-4 text-text-secondary">
               {flight.departure.city}, {flight.departure.airport}
             </p>
+            {departureDate && (
+              <p className="text-[11px] leading-4 text-text-secondary">{departureDate}</p>
+            )}
           </div>
 
           <div className="col-start-2 row-start-1 flex min-w-0 flex-col items-center pt-3">
@@ -84,10 +104,8 @@ function FlightCard({
             <p className="text-[11px] leading-4 text-text-secondary">
               {flight.arrival.city}, {flight.arrival.airport}
             </p>
-            {flight.arrivalDayOffset != null && flight.arrivalDayOffset > 0 && (
-              <p className="text-[11px] leading-4 text-text-secondary">
-                {flight.arrivalDayOffset === 1 ? '+1 день' : `+${flight.arrivalDayOffset} дней`}
-              </p>
+            {arrivalDate && (
+              <p className="text-[11px] leading-4 text-text-secondary">{arrivalDate}</p>
             )}
           </div>
           {flight.stops.length > 0 && <FlightTrack flight={flight} />}
