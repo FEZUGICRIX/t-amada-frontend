@@ -51,6 +51,9 @@ function FlightCard({
 
       <div className="min-w-0">
         <h3 className="break-words text-base leading-5 font-semibold">{flight.airline}</h3>
+        {flight.apiData?.flightNumber?.trim() && (
+          <p className="text-xs leading-4 text-text-secondary">{flight.apiData.flightNumber}</p>
+        )}
 
         <div className="mt-1 grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3">
           <div className="col-start-1 row-start-1">
