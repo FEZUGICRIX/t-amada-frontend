@@ -1,5 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
+import { useTransferSearchQuery } from '@/entities/transfer'
 import BookingSteps from '@/shared/BookingSteps'
 import {
   FlightPriceRow,
@@ -9,7 +10,13 @@ import {
 } from '@/shared/TripPriceRows'
 import formatPrice from '@/pages/flight-selection/formatPrice'
 import TransferCard from './TransferCard'
-import { transferOptions } from './transferOptions'
+import type { TransferOption } from './transferOptions'
+import {
+  getTransferSearchCity,
+  getTransferTotalPrice,
+  makeTransferSearchParams,
+  mapTransfer,
+} from './transferApiAdapter'
 import {
   formatTransferDate,
   getArrivalDate,
@@ -48,10 +55,10 @@ function TransferPage() {
     readTransferSelection(trip.hotel?.id, trip.passengers, flightKey),
   )
   const [roundTrip, setRoundTrip] = useState(initialSelection.selection?.roundTrip ?? false)
-  const [selectedId, setSelectedId] = useState<string | null>(
-    initialSelection.selection?.optionId ?? null,
+  const [storedOption, setStoredOption] = useState<TransferOption | null>(
+    initialSelection.selection?.option ?? null,
   )
-  const [selectionNotice, setSelectionNotice] = useState(initialSelection.invalid)
+  const [noticeDismissed, setNoticeDismissed] = useState(false)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
   const [schedule, setSchedule] = useState(() => {
@@ -88,7 +95,61 @@ function TransferPage() {
     }
   })
   const [draft, setDraft] = useState(schedule)
-  const selected = transferOptions.find((option) => option.id === selectedId)
+  const searchCity = getTransferSearchCity(trip)
+  const hasSearch = Boolean(searchCity)
+  const transferQuery = useTransferSearchQuery(makeTransferSearchParams(trip, roundTrip), hasSearch)
+  const options = transferQuery.isPlaceholderData ? [] : (transferQuery.data ?? []).map(mapTransfer)
+  const currentRouteType = roundTrip ? 'ROUND_TRIP' : 'ONE_WAY'
+  const ready = transferQuery.isSuccess && !transferQuery.isPlaceholderData
+  const isAvailable = (option: TransferOption | null | undefined): option is TransferOption =>
+    Boolean(
+      option &&
+      option.capacity >= trip.passengers &&
+      (option.availableCount === undefined || option.availableCount > 0),
+    )
+  const matched =
+    ready && storedOption
+      ? (options.find((item) => item.id === storedOption.id) ??
+        options.find((item) => item.name === storedOption.name))
+      : undefined
+  const selected = ready
+    ? isAvailable(matched)
+      ? matched
+      : null
+    : storedOption &&
+        (!storedOption.routeType || storedOption.routeType === currentRouteType) &&
+        isAvailable(storedOption)
+      ? storedOption
+      : null
+  const selectionNotice =
+    !noticeDismissed &&
+    (initialSelection.invalid ||
+      Boolean(
+        initialSelection.selection &&
+        ready &&
+        storedOption?.id === initialSelection.selection.optionId &&
+        (!storedOption.routeType || storedOption.routeType === currentRouteType) &&
+        !selected,
+      ))
+  useEffect(() => {
+    if (!trip.hotel) return
+    if (selected) {
+      sessionStorage.setItem(
+        'selected-transfer',
+        JSON.stringify({
+          optionId: selected.id,
+          option: selected,
+          roundTrip,
+          hotelId: trip.hotel.id,
+          flightKey,
+        }),
+      )
+    } else if (hasSearch && ready) {
+      sessionStorage.removeItem('selected-transfer')
+    }
+  }, [selected, roundTrip, trip.hotel, flightKey, hasSearch, ready])
+
+  const transferTotal = selected ? getTransferTotalPrice(selected, roundTrip) : 0
   const airport = trip.outbound
     ? `Аэропорт ${trip.outbound.arrival.city}, ${trip.outbound.arrival.airport}`
     : 'Аэропорт не выбран'
@@ -98,7 +159,13 @@ function TransferPage() {
       <FlightPriceRow />
       {trip.rooms.length > 0 && <HotelRoomsPriceRow rooms={trip.rooms} nights={trip.nights} />}
       {trip.insurance && <InsurancePriceRow total={trip.insurancePrice} />}
-      {selected && <TransferPriceRow price={selected.price} trips={roundTrip ? 2 : 1} />}
+      {selected && (
+        <TransferPriceRow
+          price={selected.price}
+          trips={roundTrip ? 2 : 1}
+          total={selected.routeType ? transferTotal : undefined}
+        />
+      )}
     </>
   )
   return (
@@ -142,7 +209,8 @@ function TransferPage() {
           </h1>
           <SkipStepButton
             onClick={() => {
-              setSelectedId(null)
+              setStoredOption(null)
+              setNoticeDismissed(true)
               clearTransfer()
               void navigate({ to: '/passengers' })
             }}
@@ -167,16 +235,6 @@ function TransferPage() {
             aria-pressed={roundTrip === value}
             onClick={() => {
               setRoundTrip(value)
-              if (selectedId && trip.hotel)
-                sessionStorage.setItem(
-                  'selected-transfer',
-                  JSON.stringify({
-                    optionId: selectedId,
-                    roundTrip: value,
-                    hotelId: trip.hotel.id,
-                    flightKey,
-                  }),
-                )
             }}
             className={`relative inline-flex min-h-12 cursor-pointer items-center gap-2.5 border-b border-[#e1e4e8] px-1 py-3 text-left text-sm leading-5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-primary ${roundTrip === value ? 'font-semibold text-text-primary after:absolute after:inset-x-0 after:-bottom-px after:h-[3px] after:rounded-full after:bg-accent' : 'font-medium text-text-secondary hover:text-text-primary'}`}
           >
@@ -219,7 +277,7 @@ function TransferPage() {
                 <h2 className="text-sm font-semibold [overflow-wrap:anywhere]">
                   {airport} → {hotel}
                 </h2>
-                {trip.hotel && (
+                {trip.hotel?.address && (
                   <p className="mt-1 text-xs text-text-secondary">
                     Адрес отеля: {trip.hotel.address}
                   </p>
@@ -240,7 +298,7 @@ function TransferPage() {
                       ? `Аэропорт ${trip.inbound.departure.city}, ${trip.inbound.departure.airport}`
                       : airport}
                   </h2>
-                  {trip.hotel && (
+                  {trip.hotel?.address && (
                     <p className="mt-1 text-xs text-text-secondary">
                       Адрес отеля: {trip.hotel.address}
                     </p>
@@ -384,31 +442,40 @@ function TransferPage() {
                 Выбор трансфера сброшен. Проверьте отель и количество пассажиров.
               </p>
             )}
-            {transferOptions.every((option) => option.capacity < trip.passengers) && (
-              <p role="status" className="rounded-xl border border-[#e1e4e8] p-4 text-sm">
-                Нет автомобиля для такого количества пассажиров.
+            {hasSearch && (transferQuery.isPending || transferQuery.isPlaceholderData) && (
+              <p role="status">Загружаем трансферы...</p>
+            )}
+            {transferQuery.isError && (
+              <p role="alert">
+                Не удалось загрузить трансферы.{' '}
+                <button
+                  type="button"
+                  onClick={() => void transferQuery.refetch()}
+                  className="font-semibold underline"
+                >
+                  Повторить
+                </button>
               </p>
             )}
-            {transferOptions.map((option) => (
+            {hasSearch &&
+              ready &&
+              (options.length === 0 || options.every((option) => !isAvailable(option))) && (
+                <p role="status" className="rounded-xl border border-[#e1e4e8] p-4 text-sm">
+                  {options.length === 0
+                    ? 'Нет подходящих вариантов трансфера.'
+                    : 'Нет автомобиля для такого количества пассажиров.'}
+                </p>
+              )}
+            {options.map((option) => (
               <TransferCard
                 key={option.id}
                 option={option}
-                selected={selectedId === option.id}
+                selected={selected?.id === option.id}
                 roundTrip={roundTrip}
-                unavailable={option.capacity < trip.passengers}
+                unavailable={!isAvailable(option)}
                 onSelect={() => {
-                  setSelectedId(option.id)
-                  if (trip.hotel)
-                    sessionStorage.setItem(
-                      'selected-transfer',
-                      JSON.stringify({
-                        optionId: option.id,
-                        roundTrip,
-                        hotelId: trip.hotel.id,
-                        flightKey,
-                      }),
-                    )
-                  setSelectionNotice(false)
+                  setStoredOption(option)
+                  setNoticeDismissed(true)
                 }}
               />
             ))}
@@ -432,12 +499,18 @@ function TransferPage() {
                 {(trip.rooms.length > 0 && !trip.nights) ||
                 (trip.insurance && trip.insurancePrice === null)
                   ? 'Укажите даты'
-                  : formatPrice(trip.total + (selected?.price ?? 0) * (roundTrip ? 2 : 1))}
+                  : formatPrice(trip.total + transferTotal)}
               </strong>
             </div>
             <button
               type="button"
-              disabled={!selected || Boolean(trip.insurance && trip.insurancePrice === null)}
+              disabled={
+                !hasSearch ||
+                !ready ||
+                !selected ||
+                !options.some((item) => item.id === selected.id) ||
+                Boolean(trip.insurance && trip.insurancePrice === null)
+              }
               onClick={() => {
                 if (
                   !schedule.outboundDate ||

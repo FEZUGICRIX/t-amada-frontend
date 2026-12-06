@@ -8,6 +8,7 @@ export function mapHotel(dto: HotelDto): Hotel {
     id: dto.id,
     name: dto.name,
     address: dto.address ?? '',
+    city: dto.city,
     stars: dto.stars,
     description: [dto.city, dto.locationTag].filter(Boolean).join(', '),
     details: dto.description ?? '',

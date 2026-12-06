@@ -94,16 +94,23 @@ export function HotelRoomsPriceRow({
   )
 }
 
-export function TransferPriceRow({ price, trips }: { price: number; trips: number }) {
-  return (
-    <Row
-      label="Трансфер"
-      price={formatPrice(price * trips)}
-      details={
-        trips === 1
-          ? `В отель: ${formatPrice(price)}`
-          : [`В отель: ${formatPrice(price)}`, `В аэропорт: ${formatPrice(price)}`]
-      }
-    />
-  )
+export function TransferPriceRow({
+  price,
+  trips,
+  total,
+}: {
+  price: number
+  trips: number
+  total?: number
+}) {
+  const resolvedTotal = total ?? price * trips
+  const details =
+    total != null
+      ? trips === 1
+        ? `В отель: ${formatPrice(resolvedTotal)}`
+        : `В отель и обратно: ${formatPrice(resolvedTotal)}`
+      : trips === 1
+        ? `В отель: ${formatPrice(price)}`
+        : [`В отель: ${formatPrice(price)}`, `В аэропорт: ${formatPrice(price)}`]
+  return <Row label="Трансфер" price={formatPrice(resolvedTotal)} details={details} />
 }

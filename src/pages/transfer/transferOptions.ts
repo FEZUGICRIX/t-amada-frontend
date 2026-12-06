@@ -2,9 +2,13 @@ export type TransferOption = {
   id: string
   name: string
   vehicle: string
+  vehicleClass?: string
   capacity: number
+  availableCount?: number
   features: string[]
+  routeType?: 'ONE_WAY' | 'ROUND_TRIP'
   price: number
+  city?: string
 }
 
 export const transferOptions: TransferOption[] = [
