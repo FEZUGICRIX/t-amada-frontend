@@ -1,6 +1,7 @@
 export type TransferDto = {
   id: string
   model: string
+  city?: string
   vehicleClass: 'STANDARD' | 'MINIVAN' | string
   vehicleTypeName: string
   capacity: number
@@ -11,6 +12,7 @@ export type TransferDto = {
 }
 
 export type SearchTransfersParams = {
+  city?: string
   pickupLocation?: string
   dropoffLocation?: string
   passengersCount?: number

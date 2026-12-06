@@ -14,7 +14,7 @@ import {
   readTransferTrip,
 } from '@/pages/transfer/transferTrip'
 import { readTransferSelection } from '@/pages/transfer/transferSelection'
-import { transferOptions } from '@/pages/transfer/transferOptions'
+import { getTransferTotalPrice } from '@/pages/transfer/transferApiAdapter'
 import { readTripPeriod } from '@/shared/tripPeriodData'
 import {
   FlightPriceRow,
@@ -69,7 +69,8 @@ function TripReviewPage() {
     trip.search?.returnDate,
   ])
   const transfer = readTransferSelection(trip.hotel?.id, trip.passengers, flightKey).selection
-  const option = transferOptions.find((item) => item.id === transfer?.optionId)
+  const option = transfer?.option
+  const transferTotal = option ? getTransferTotalPrice(option, Boolean(transfer?.roundTrip)) : 0
   const hotelPeriod = readTripPeriod('hotel-period', trip.search)
   const insurancePeriod = readTripPeriod('insurance-period', trip.search)
   let schedule: {
@@ -106,7 +107,7 @@ function TripReviewPage() {
     getTripFlightPrice() +
     getRoomStayTotal(trip.rooms, trip.nights) +
     (trip.insurancePrice ?? 0) +
-    (option?.price ?? 0) * (transfer?.roundTrip ? 2 : 1)
+    transferTotal
   const serviceFee = getMockServiceFee(subtotal)
   const total = subtotal + serviceFee
   const hasIncompleteHotel =
@@ -129,9 +130,7 @@ function TripReviewPage() {
       ...(trip.insurance
         ? [{ id: 'insurance', name: 'Страховка', price: trip.insurancePrice ?? 0 }]
         : []),
-      ...(option && transfer
-        ? [{ id: 'transfer', name: 'Трансфер', price: option.price * (transfer.roundTrip ? 2 : 1) }]
-        : []),
+      ...(option && transfer ? [{ id: 'transfer', name: 'Трансфер', price: transferTotal }] : []),
     ]
     saveDemoBooking(services, total, {
       origin: trip.outbound.departure.city,
@@ -264,7 +263,7 @@ function TripReviewPage() {
                   </>
                 )}
                 <p className="text-text-secondary">
-                  {option.name} · {trip.hotel.address}
+                  {[option.name, trip.hotel.address].filter(Boolean).join(' · ')}
                 </p>
               </div>
             </article>
@@ -283,7 +282,11 @@ function TripReviewPage() {
           {trip.rooms.length > 0 && <HotelRoomsPriceRow rooms={trip.rooms} nights={trip.nights} />}
           {trip.insurance && <InsurancePriceRow total={trip.insurancePrice} />}
           {option && transfer && (
-            <TransferPriceRow price={option.price} trips={transfer.roundTrip ? 2 : 1} />
+            <TransferPriceRow
+              price={option.price}
+              trips={transfer.roundTrip ? 2 : 1}
+              total={option.routeType ? transferTotal : undefined}
+            />
           )}
           <div className="mt-4 flex justify-between gap-3 text-sm">
             <span>Сервисный сбор</span>
