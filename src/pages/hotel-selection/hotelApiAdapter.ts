@@ -17,6 +17,8 @@ export function mapHotel(dto: HotelDto): Hotel {
     totalPrice: dto.totalPrice == null ? undefined : Number(dto.totalPrice),
     image: dto.imageUrl ?? '',
     breakfast: dto.hasBreakfast,
+    freeCancellation: dto.hasFreeCancellation,
+    cancellationPolicy: dto.cancellationPolicy ?? undefined,
   }
 }
 

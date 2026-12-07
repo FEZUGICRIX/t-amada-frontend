@@ -9,6 +9,8 @@ export type HotelDto = {
   imageUrl?: string | null
   tags: string[]
   hasBreakfast: boolean
+  hasFreeCancellation?: boolean
+  cancellationPolicy?: string | null
   availableRooms: number
   pricePerNight: string
   totalPrice?: string

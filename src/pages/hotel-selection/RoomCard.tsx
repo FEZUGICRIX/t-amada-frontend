@@ -35,12 +35,12 @@ function RoomCard({
           До {room.capacity} {room.capacity === 1 ? 'гостя' : 'гостей'}
         </p>
         <p className="mt-2 text-xs text-text-secondary">{room.amenities.join(' · ')}</p>
-        {(room.breakfast || room.freeCancellation) && (
-          <p className="mt-1 text-xs text-text-secondary">
-            {[room.breakfast && 'Завтрак включён', room.freeCancellation && 'Бесплатная отмена']
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
+        {room.freeCancellation && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <span className="rounded-md bg-[#fff7db] px-2.5 py-1 text-xs leading-4 text-[#695300]">
+              Бесплатная отмена
+            </span>
+          </div>
         )}
       </div>
       <div className="flex items-end justify-between gap-3 sm:flex-col">

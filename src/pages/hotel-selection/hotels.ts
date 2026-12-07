@@ -12,6 +12,7 @@ export type Hotel = {
   image: string
   breakfast: boolean
   freeCancellation?: boolean
+  cancellationPolicy?: string
 }
 
 export const hotels: Hotel[] = [
