@@ -12,4 +12,24 @@ describe('Карточка номера', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Выбрать' }))
     expect(onChange).toHaveBeenCalledWith(rooms[0], 1)
   })
+
+  it('показывает завтрак только в тегах и выделяет бесплатную отмену бейджем', () => {
+    render(
+      <RoomCard
+        room={{
+          ...rooms[0],
+          breakfast: true,
+          freeCancellation: true,
+          amenities: ['Wi-Fi', 'Кондиционер', 'Завтрак включён', 'Smart TV', 'Сейф'],
+        }}
+        quantity={0}
+        onChange={vi.fn()}
+      />,
+    )
+    expect(
+      screen.getByText('Wi-Fi · Кондиционер · Завтрак включён · Smart TV · Сейф'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/^Завтрак включён$/)).not.toBeInTheDocument()
+    expect(screen.getByText('Бесплатная отмена')).toHaveClass('bg-[#fff7db]')
+  })
 })

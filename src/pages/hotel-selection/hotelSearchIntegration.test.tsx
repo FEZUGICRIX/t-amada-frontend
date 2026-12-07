@@ -32,8 +32,10 @@ describe('hotel search integration', () => {
             name: 'Отель из API',
             city: 'Сочи',
             stars: 4,
-            tags: [],
-            hasBreakfast: false,
+            tags: ['Бассейн', 'Спа'],
+            hasBreakfast: true,
+            hasFreeCancellation: true,
+            cancellationPolicy: 'Бесплатная отмена',
             availableRooms: 2,
             pricePerNight: '8500.00',
             totalPrice: '17000.00',
@@ -49,6 +51,8 @@ describe('hotel search integration', () => {
       </QueryClientProvider>,
     )
     expect(await screen.findByText('Отель из API')).toBeInTheDocument()
+    expect(screen.getByText('Бесплатная отмена')).toBeInTheDocument()
+    expect(screen.queryByText('Завтрак включён')).not.toBeInTheDocument()
   })
   it('показывает ошибку сервера и кнопку повторного запроса', async () => {
     sessionStorage.setItem(

@@ -24,6 +24,23 @@ describe('hotel API', () => {
     expect(hotel.price).toBe(8500)
     expect(hotel.totalPrice).toBe(17000)
     expect(hotel.freeCancellation).toBeUndefined()
+    expect(hotel.cancellationPolicy).toBeUndefined()
+  })
+  it('maps cancellation policy and free cancellation flag when provided by backend', () => {
+    const hotel = mapHotel({
+      id: 'real-id-2',
+      name: 'Отель с условиями',
+      city: 'Сочи',
+      stars: 5,
+      tags: ['Спа'],
+      hasBreakfast: true,
+      hasFreeCancellation: false,
+      cancellationPolicy: 'Отмена с комиссией 10%',
+      availableRooms: 3,
+      pricePerNight: '12000.00',
+    })
+    expect(hotel.freeCancellation).toBe(false)
+    expect(hotel.cancellationPolicy).toBe('Отмена с комиссией 10%')
   })
   it('does not send infants in guest capacity while backend still counts them', () => {
     expect(

@@ -206,7 +206,10 @@ function TripReviewPage() {
                 </p>
                 <p className="text-text-secondary">
                   {trip.hotel.breakfast ? 'Завтрак доступен' : 'Без завтрака'} ·{' '}
-                  {trip.hotel.freeCancellation ? 'Бесплатная отмена' : 'Условия отмены уточняйте'}
+                  {trip.hotel.cancellationPolicy ??
+                    (trip.hotel.freeCancellation
+                      ? 'Бесплатная отмена'
+                      : 'Условия отмены уточняйте')}
                 </p>
                 {trip.rooms.map(({ room, quantity }) => (
                   <p key={room.id}>

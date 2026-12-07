@@ -92,8 +92,14 @@ function HotelDetailsDialog({
         <ul className="mt-3 flex list-none flex-wrap gap-2 p-0">
           {[
             ...hotel.amenities,
-            ...(hotel.breakfast ? ['Завтрак включён'] : []),
-            ...(hotel.freeCancellation ? ['Бесплатная отмена'] : []),
+            ...(hotel.breakfast && !hotel.amenities.some((tag) => /завтрак/i.test(tag))
+              ? ['Завтрак включён']
+              : []),
+            ...(hotel.cancellationPolicy
+              ? [hotel.cancellationPolicy]
+              : hotel.freeCancellation
+                ? ['Бесплатная отмена']
+                : []),
           ].map((item) => (
             <li key={item} className="rounded-full bg-[#f2f3f4] px-3 py-1.5 text-sm">
               {item}

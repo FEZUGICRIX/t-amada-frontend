@@ -12,6 +12,9 @@ function HotelCard({
   onSelect: (hotel: Hotel) => void
   nights?: number | null
 }) {
+  const cancellationLabel =
+    hotel.cancellationPolicy ?? (hotel.freeCancellation ? 'Бесплатная отмена' : undefined)
+
   return (
     <div className="@container">
       <article
@@ -34,12 +37,18 @@ function HotelCard({
             {hotel.description}
           </p>
           <p className="mt-2 text-xs text-text-secondary">{hotel.amenities.join(' · ')}</p>
-          {(hotel.breakfast || hotel.freeCancellation) && (
-            <p className="mt-1 text-xs text-text-secondary">
-              {[hotel.breakfast && 'Завтрак включён', hotel.freeCancellation && 'Бесплатная отмена']
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
+          {cancellationLabel && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <span
+                className={`rounded-md px-2.5 py-1 text-xs leading-4 ${
+                  hotel.freeCancellation
+                    ? 'bg-[#fff7db] text-[#695300]'
+                    : 'bg-[#f2f3f4] text-text-secondary'
+                }`}
+              >
+                {cancellationLabel}
+              </span>
+            </div>
           )}
         </div>
         <div className="flex items-end justify-between gap-3 @min-[650px]:flex-col">
