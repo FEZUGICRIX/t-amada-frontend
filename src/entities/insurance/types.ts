@@ -1,21 +1,24 @@
+export type InsurancePlanType = 'BASIC' | 'EXTENDED'
+
 export type InsuranceDto = {
   id: string
   title: string
-  planType: 'BASIC' | 'EXTENDED' | string
+  planType: InsurancePlanType | string
   coverageAmount: string
   coveredRisks: string[]
   exclusions?: string | null
   price: string
   basePrice?: string
   totalPrice?: string
-  passengersCount?: number
 }
 
 export type SearchInsurancesParams = {
-  planType?: 'BASIC' | 'EXTENDED'
-  passengersCount?: number
-  title?: string
-  minPrice?: number
-  maxPrice?: number
+  planType?: InsurancePlanType
+  startDate?: string
+  endDate?: string
+  daysCount?: number
+  adultsCount?: number
+  childrenCount?: number
+  infantsCount?: number
   sortBy?: 'price_asc' | 'price_desc' | 'default'
 }

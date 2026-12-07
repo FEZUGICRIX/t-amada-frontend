@@ -5,8 +5,11 @@ import {
   resolveSelectedRooms,
 } from '@/pages/hotel-selection/roomSelection'
 import { getTripFlightDetails, getTripFlightPrice } from '@/pages/hotel-selection/tripFlightPrice'
-import { insurancePlans } from '@/pages/insurance/insurancePlans'
-import { getInsurancePassengerCount, getInsurancePrice } from '@/pages/insurance/insurancePrice'
+import {
+  getInsurancePassengerCount,
+  resolveInsuranceTotalPrice,
+} from '@/pages/insurance/insurancePrice'
+import { readInsuranceSelection } from '@/pages/insurance/insuranceSelection'
 import type { InsuranceSearch } from '@/pages/insurance/insuranceTrip'
 import { readHotelNights, readTripPeriod } from '@/shared/tripPeriodData'
 import type { Flight } from '@/pages/flight-selection/types'
@@ -47,13 +50,18 @@ export function readTransferTrip() {
   const selection = readRoomSelection()
   const hotel = getSelectedHotel(selection)
   const rooms = resolveSelectedRooms(selection)
-  const insurance = insurancePlans.find(
-    (item) => item.id === sessionStorage.getItem('selected-insurance'),
-  )
+  const insurancePeriod = readTripPeriod('insurance-period', search)
+  const insuranceSelection = readInsuranceSelection(insurancePeriod, search)
+  const insurance = insuranceSelection?.plan ?? undefined
   const passengers = getInsurancePassengerCount(search)
   const nights = readHotelNights()
   const insurancePrice = insurance
-    ? getInsurancePrice(insurance.price, readTripPeriod('insurance-period', search), search)
+    ? resolveInsuranceTotalPrice(
+        insurance,
+        insurancePeriod,
+        search,
+        Boolean(insuranceSelection?.matchesContext),
+      )
     : null
   return {
     search,

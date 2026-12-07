@@ -3,7 +3,7 @@ import formatPrice from '@/pages/flight-selection/formatPrice'
 import type { InsurancePlan } from './insurancePlans'
 import { getInsuranceTripDetails, type InsuranceSearch } from './insuranceTrip'
 import type { TripPeriod } from '@/shared/tripPeriodData'
-import { getInsurancePrice } from './insurancePrice'
+import { resolveInsuranceTotalPrice } from './insurancePrice'
 
 function InsuranceDetailsDialog({
   plan,
@@ -23,7 +23,7 @@ function InsuranceDetailsDialog({
   const dialogRef = useRef<HTMLElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef(onClose)
-  const totalPrice = getInsurancePrice(plan.price, period, search)
+  const totalPrice = resolveInsuranceTotalPrice(plan, period, search)
   useEffect(() => {
     closeRef.current = onClose
   }, [onClose])
@@ -95,13 +95,18 @@ function InsuranceDetailsDialog({
           <li className="rounded-lg bg-[#f2f3f4] px-3 py-1.5 text-sm">
             Медицинские расходы до {formatPrice(plan.medicalLimit)}
           </li>
-          {plan.detailsCoverage.map((item) => (
-            <li key={item} className="rounded-lg bg-[#f2f3f4] px-3 py-1.5 text-sm">
+          {plan.detailsCoverage.map((item, index) => (
+            <li key={`${item}-${index}`} className="rounded-lg bg-[#f2f3f4] px-3 py-1.5 text-sm">
               {item}
             </li>
           ))}
         </ul>
-        <p className="mt-5 text-sm leading-6 text-text-secondary">{plan.description}</p>
+        {plan.description && (
+          <>
+            <h3 className="mt-5 font-semibold">Исключения</h3>
+            <p className="mt-2 text-sm leading-6 text-text-secondary">{plan.description}</p>
+          </>
+        )}
         <div className="mt-6 grid grid-cols-2 gap-2">
           <button
             type="button"

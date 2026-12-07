@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getInsuranceDays, getInsurancePrice } from './insurancePrice'
+import { getInsuranceDays, getInsurancePrice, resolveInsuranceTotalPrice } from './insurancePrice'
 
 describe('Расчёт страховки', () => {
   it('считает оба конца периода и тарифы для двух взрослых', () => {
@@ -26,5 +26,20 @@ describe('Расчёт страховки', () => {
     expect(getInsuranceDays({ start: '2026-02-30', end: '2026-03-02' })).toBeNull()
     expect(getInsuranceDays({ start: '2026-11-27', end: '2026-11-22' })).toBeNull()
     expect(getInsurancePrice(75, { start: null, end: null }, null)).toBeNull()
+  })
+  it('использует итоговую стоимость с бэкенда только при валидном периоде', () => {
+    const period = { start: '2026-11-22', end: '2026-11-22' }
+    const search = { passengers: { adults: 1, children: 1, infants: 1 } }
+    expect(resolveInsuranceTotalPrice({ price: 75, totalPrice: 127.5 }, period, search)).toBe(127.5)
+    expect(
+      resolveInsuranceTotalPrice({ price: 75, totalPrice: 127.5 }, period, search, false),
+    ).toBe(128)
+    expect(
+      resolveInsuranceTotalPrice(
+        { price: 75, totalPrice: 127.5 },
+        { start: null, end: null },
+        search,
+      ),
+    ).toBeNull()
   })
 })

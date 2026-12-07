@@ -1,3 +1,4 @@
+import type { InsurancePlan } from './insurancePlans'
 import type { InsuranceSearch } from './insuranceTrip'
 
 export function getInsurancePassengerCount(search: InsuranceSearch): number {
@@ -29,6 +30,7 @@ export function getInsuranceDays(period: {
     return null
   return (end.getTime() - start.getTime()) / 86400000 + 1
 }
+
 export function getInsurancePrice(
   dailyRate: number,
   period: { start: string | null; end: string | null },
@@ -39,4 +41,17 @@ export function getInsurancePrice(
   const adults = search?.passengers?.adults ?? 1
   const children = search?.passengers?.children ?? 0
   return Math.round((dailyRate * days * (adults * 10 + children * 7)) / 10)
+}
+
+export function resolveInsuranceTotalPrice(
+  plan: Pick<InsurancePlan, 'price' | 'totalPrice'>,
+  period: { start: string | null; end: string | null },
+  search: InsuranceSearch,
+  usePlanTotal = true,
+): number | null {
+  if (getInsuranceDays(period) === null) return null
+  if (usePlanTotal && plan.totalPrice != null && Number.isFinite(plan.totalPrice)) {
+    return plan.totalPrice
+  }
+  return getInsurancePrice(plan.price, period, search)
 }

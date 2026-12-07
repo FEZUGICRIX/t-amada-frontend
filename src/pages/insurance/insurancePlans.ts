@@ -1,8 +1,10 @@
 export type InsurancePlan = {
   id: string
   name: string
+  planType?: 'BASIC' | 'EXTENDED' | string
   medicalLimit: number
   price: number
+  totalPrice?: number
   coverage: string[]
   detailsCoverage: string[]
   description: string
