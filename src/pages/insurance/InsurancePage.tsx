@@ -1,5 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useInsuranceSearchQuery } from '@/entities/insurance'
 import BookingSteps from '@/shared/BookingSteps'
 import formatPrice from '@/pages/flight-selection/formatPrice'
 import { getTripFlightPrice } from '@/pages/hotel-selection/tripFlightPrice'
@@ -9,25 +10,23 @@ import {
   readRoomSelection,
   resolveSelectedRooms,
 } from '@/pages/hotel-selection/roomSelection'
-import { insurancePlans } from './insurancePlans'
+import type { InsurancePlan } from './insurancePlans'
+import { makeInsuranceSearchParams, mapInsurance } from './insuranceApiAdapter'
+import {
+  clearInsuranceSelection,
+  readInsuranceSelection,
+  saveInsuranceSelection,
+} from './insuranceSelection'
 import InsuranceCard from './InsuranceCard'
 import TripPeriodPicker from '@/shared/TripPeriod'
 import { formatTripPeriod, readTripPeriod } from '@/shared/tripPeriodData'
 import { readHotelNights } from '@/shared/tripPeriodData'
 import { FlightPriceRow, HotelRoomsPriceRow, InsurancePriceRow } from '@/shared/TripPriceRows'
-import { getInsurancePrice } from './insurancePrice'
+import { resolveInsuranceTotalPrice } from './insurancePrice'
 import SkipStepButton from '@/shared/SkipStepButton'
 
 function InsurancePage() {
   const navigate = useNavigate()
-  const [selectedId, setSelectedId] = useState<string | null>(() =>
-    sessionStorage.getItem('selected-insurance'),
-  )
-  const [transferRemoved] = useState(() => {
-    const notice = sessionStorage.getItem('transfer-removed-notice') === '1'
-    sessionStorage.removeItem('transfer-removed-notice')
-    return notice
-  })
   const [search] = useState(() => {
     try {
       return JSON.parse(sessionStorage.getItem('trip-search') || 'null') as {
@@ -41,6 +40,21 @@ function InsurancePage() {
       return null
     }
   })
+  const [insurancePeriod, setInsurancePeriod] = useState(() =>
+    readTripPeriod('insurance-period', search),
+  )
+  const [initialSelection] = useState(() => readInsuranceSelection(insurancePeriod, search))
+  const [selectedId, setSelectedId] = useState<string | null>(
+    () => initialSelection?.planId ?? null,
+  )
+  const [storedPlan, setStoredPlan] = useState<InsurancePlan | null>(
+    () => initialSelection?.plan ?? null,
+  )
+  const [transferRemoved] = useState(() => {
+    const notice = sessionStorage.getItem('transfer-removed-notice') === '1'
+    sessionStorage.removeItem('transfer-removed-notice')
+    return notice
+  })
   const [trip] = useState(() => {
     try {
       const selection = readRoomSelection()
@@ -51,20 +65,35 @@ function InsurancePage() {
       return { hotel: undefined, rooms: [], flightPrice: 0 }
     }
   })
-  const [insurancePeriod, setInsurancePeriod] = useState(() =>
-    readTripPeriod('insurance-period', search),
-  )
   const [periodError, setPeriodError] = useState(0)
   const periodRef = useRef<HTMLDivElement>(null)
-  const selected = insurancePlans.find((plan) => plan.id === selectedId)
+  const insuranceQuery = useInsuranceSearchQuery(makeInsuranceSearchParams(insurancePeriod, search))
+  const ready = insuranceQuery.isSuccess && !insuranceQuery.isPlaceholderData
+  const plans = insuranceQuery.isPlaceholderData
+    ? []
+    : (insuranceQuery.data ?? []).map(mapInsurance)
+  const matched =
+    ready && selectedId ? (plans.find((plan) => plan.id === selectedId) ?? null) : null
+  const selected = ready ? matched : storedPlan
+
+  useEffect(() => {
+    if (!ready) return
+    if (matched) {
+      saveInsuranceSelection(matched, insurancePeriod, search)
+    } else if (selectedId) {
+      clearInsuranceSelection()
+    }
+  }, [ready, matched, selectedId, insurancePeriod, search])
+
   const insurancePrice = selected
-    ? getInsurancePrice(selected.price, insurancePeriod, search)
+    ? resolveInsuranceTotalPrice(selected, insurancePeriod, search, ready)
     : null
   const nights = readHotelNights()
   const total = trip.flightPrice + getRoomStayTotal(trip.rooms, nights) + (insurancePrice ?? 0)
-  function selectPlan(id: string) {
-    setSelectedId(id)
-    sessionStorage.setItem('selected-insurance', id)
+  function selectPlan(plan: InsurancePlan) {
+    setSelectedId(plan.id)
+    setStoredPlan(plan)
+    saveInsuranceSelection(plan, insurancePeriod, search)
   }
   function continueTrip() {
     if (trip.hotel && trip.rooms.length) {
@@ -75,7 +104,8 @@ function InsurancePage() {
   }
   function skipInsurance() {
     setSelectedId(null)
-    sessionStorage.removeItem('selected-insurance')
+    setStoredPlan(null)
+    clearInsuranceSelection()
     continueTrip()
   }
   return (
@@ -164,14 +194,34 @@ function InsurancePage() {
       )}
       <div className="mt-4 grid gap-8 lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start">
         <div aria-label="Варианты страховки" className="space-y-2">
-          {insurancePlans.map((plan) => (
+          {(insuranceQuery.isPending || insuranceQuery.isPlaceholderData) && (
+            <p role="status">Загружаем страховки...</p>
+          )}
+          {insuranceQuery.isError && (
+            <p role="alert" className="rounded-xl border border-[#f5c2c7] bg-[#fff5f5] p-4 text-sm">
+              Не удалось загрузить страховки.{' '}
+              <button
+                type="button"
+                onClick={() => void insuranceQuery.refetch()}
+                className="cursor-pointer font-semibold underline"
+              >
+                Повторить
+              </button>
+            </p>
+          )}
+          {ready && plans.length === 0 && (
+            <p role="status" className="rounded-xl border border-[#e1e4e8] bg-white p-4 text-sm">
+              Нет доступных страховых тарифов.
+            </p>
+          )}
+          {plans.map((plan) => (
             <InsuranceCard
               key={plan.id}
               plan={plan}
-              selected={selectedId === plan.id}
+              selected={selected?.id === plan.id}
               search={search}
               period={insurancePeriod}
-              onSelect={() => selectPlan(plan.id)}
+              onSelect={() => selectPlan(plan)}
             />
           ))}
         </div>
@@ -210,7 +260,7 @@ function InsurancePage() {
             </div>
             <button
               type="button"
-              disabled={!selected}
+              disabled={!ready || !selected}
               onClick={() => {
                 if (search?.isOneWay && (!insurancePeriod.start || !insurancePeriod.end)) {
                   setPeriodError((count) => count + 1)

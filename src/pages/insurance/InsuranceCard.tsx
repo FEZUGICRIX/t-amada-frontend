@@ -4,7 +4,7 @@ import type { InsurancePlan } from './insurancePlans'
 import InsuranceDetailsDialog from './InsuranceDetailsDialog'
 import type { InsuranceSearch } from './insuranceTrip'
 import type { TripPeriod } from '@/shared/tripPeriodData'
-import { getInsurancePrice } from './insurancePrice'
+import { resolveInsuranceTotalPrice } from './insurancePrice'
 import CardPrice from '@/shared/CardPrice'
 
 function InsuranceCard({
@@ -21,7 +21,7 @@ function InsuranceCard({
   period: TripPeriod
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const totalPrice = getInsurancePrice(plan.price, period, search)
+  const totalPrice = resolveInsuranceTotalPrice(plan, period, search)
   return (
     <>
       <article
@@ -38,9 +38,9 @@ function InsuranceCard({
             </strong>
           </p>
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {plan.coverage.map((item) => (
+            {plan.coverage.map((item, index) => (
               <span
-                key={item}
+                key={`${item}-${index}`}
                 className="rounded-md bg-[#fff7db] px-2.5 py-1 text-xs leading-4 text-[#695300]"
               >
                 {item}
