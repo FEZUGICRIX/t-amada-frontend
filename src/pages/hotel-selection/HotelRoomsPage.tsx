@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '@/shared/api'
 import { Link, useParams } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import BookingSteps from '@/shared/BookingSteps'
@@ -196,7 +197,7 @@ function HotelRoomsPage({ onContinue }: { onContinue?: () => void }) {
                 )}
                 {roomQuery.isError && (
                   <p role="alert">
-                    Не удалось загрузить номера.{' '}
+                    Не удалось загрузить номера. {apiErrorMessage(roomQuery.error)}{' '}
                     <button type="button" onClick={() => void roomQuery.refetch()}>
                       Повторить
                     </button>

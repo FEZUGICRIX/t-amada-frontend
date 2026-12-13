@@ -3,14 +3,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import PassengerDetailsPage from './PassengerDetailsPage'
 
+const locationErrors = vi.hoisted(() => vi.fn())
 const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
+  useLocation: locationErrors,
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))
 
 describe('Данные пассажиров', () => {
   beforeEach(() => sessionStorage.clear())
+
+  it('подсвечивает поле из ответа сервера и сбрасывает ошибку при правке', () => {
+    locationErrors.mockReturnValueOnce({ 'buyer-email': 'Проверьте адрес электронной почты' })
+    render(<PassengerDetailsPage />)
+    const email = document.getElementById('buyer-email')!
+    expect(email).toHaveFocus()
+    expect(email).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(email, { target: { value: 'test@example.com' } })
+    expect(email).toHaveAttribute('aria-invalid', 'false')
+  })
   it('показывает пустые поля для каждого пассажира и контакты покупателя', () => {
     sessionStorage.setItem(
       'trip-search',

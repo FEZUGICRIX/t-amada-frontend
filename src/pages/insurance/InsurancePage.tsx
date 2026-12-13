@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '@/shared/api'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { useInsuranceSearchQuery } from '@/entities/insurance'
@@ -199,7 +200,7 @@ function InsurancePage() {
           )}
           {insuranceQuery.isError && (
             <p role="alert" className="rounded-xl border border-[#f5c2c7] bg-[#fff5f5] p-4 text-sm">
-              Не удалось загрузить страховки.{' '}
+              Не удалось загрузить страховки. {apiErrorMessage(insuranceQuery.error)}{' '}
               <button
                 type="button"
                 onClick={() => void insuranceQuery.refetch()}

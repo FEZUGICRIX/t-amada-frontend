@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '@/shared/api'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { useCancelOrderMutation, useOrderHistoryQuery, useOrderQuery } from '@/entities/order'
@@ -26,7 +27,7 @@ function BookingSuccessPage() {
   const historyQuery = useOrderHistoryQuery(orderId, Boolean(orderId))
   const cancelOrder = useCancelOrderMutation(orderId)
 
-  const order = orderQuery.data ?? stored?.order
+  const order = orderQuery.isError ? undefined : orderQuery.data
 
   useEffect(() => {
     if (order) updateStoredOrderSnapshot(order)
@@ -50,13 +51,8 @@ function BookingSuccessPage() {
     )
   }
   if (orderQuery.isLoading && !order) return <OrderLoadingState orderId={orderId} />
-  if (orderQuery.isError && !order) {
-    return (
-      <OrderErrorState
-        message={orderQuery.error.message}
-        onRetry={() => void orderQuery.refetch()}
-      />
-    )
+  if (orderQuery.isError) {
+    return <OrderErrorState error={orderQuery.error} onRetry={() => void orderQuery.refetch()} />
   }
   if (!order) return null
 
@@ -124,13 +120,16 @@ function BookingSuccessPage() {
           />
         ))}
       </div>
-      <OrderHistoryList history={history} />
+      <OrderHistoryList
+        history={history}
+        onRetry={historyQuery.isError ? () => void historyQuery.refetch() : undefined}
+      />
       {cancelOrder.isError && (
         <div
           role="alert"
           className="mt-4 rounded-2xl border border-[#f5c2bf] bg-[#fff5f4] p-3.5 text-sm text-[#8a1f17]"
         >
-          {cancelOrder.error.message}
+          {apiErrorMessage(cancelOrder.error)}
         </div>
       )}
       <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:justify-end">

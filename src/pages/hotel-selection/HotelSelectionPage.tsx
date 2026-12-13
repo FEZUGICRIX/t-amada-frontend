@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '@/shared/api'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { getTripFlightPrice } from './tripFlightPrice'
@@ -247,7 +248,7 @@ function HotelSelectionPage() {
             )}
             {hotelQuery.isError && (
               <p role="alert">
-                Не удалось загрузить отели.{' '}
+                Не удалось загрузить отели. {apiErrorMessage(hotelQuery.error)}{' '}
                 <button type="button" onClick={() => void hotelQuery.refetch()}>
                   Повторить
                 </button>

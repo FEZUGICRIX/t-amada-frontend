@@ -1,3 +1,5 @@
+import ErrorPage from '@/pages/error/ErrorPage'
+import { apiErrorMessage, type ApiError } from '@/shared/api'
 import { Link } from '@tanstack/react-router'
 import BookingBackground from '@/shared/BookingBackground'
 import { formatOrderCode } from './bookingData'
@@ -44,36 +46,24 @@ export function OrderLoadingState({
   )
 }
 
-export function OrderErrorState({
-  message,
-  onRetry,
-  showTripsLink = false,
-}: {
-  message: string
-  onRetry: () => void
-  showTripsLink?: boolean
-}) {
+export function OrderErrorState({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
+  if (error.status === 404 || error.status === 400) {
+    return (
+      <ErrorPage
+        kind="notFound"
+        title="Заказ не найден"
+        description="Проверьте ссылку или выберите заказ в разделе «Мои поездки»."
+        returnToTrips
+      />
+    )
+  }
   return (
-    <section className="py-10">
-      <h1 className="text-2xl font-semibold">Не удалось загрузить заказ</h1>
-      <p className="mt-2 text-sm text-text-secondary">{message}</p>
-      <div className="mt-4 flex flex-wrap gap-3">
-        <button
-          type="button"
-          onClick={onRetry}
-          className="inline-flex cursor-pointer rounded-xl bg-accent px-5 py-3 text-sm font-semibold"
-        >
-          Повторить
-        </button>
-        {showTripsLink && (
-          <Link
-            to="/trips"
-            className="inline-flex rounded-xl bg-[#e7e9ec] px-5 py-3 text-sm font-semibold"
-          >
-            К моим поездкам
-          </Link>
-        )}
-      </div>
-    </section>
+    <ErrorPage
+      kind="error"
+      title="Не удалось загрузить заказ"
+      description={apiErrorMessage(error)}
+      onRetry={onRetry}
+      returnToTrips
+    />
   )
 }

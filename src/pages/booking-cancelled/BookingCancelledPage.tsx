@@ -61,7 +61,7 @@ function BookingCancelledPage() {
 
   const orderQuery = useOrderQuery(orderId, Boolean(orderId))
   const historyQuery = useOrderHistoryQuery(orderId, Boolean(orderId))
-  const order = orderQuery.data ?? stored?.order
+  const order = orderQuery.isError ? undefined : orderQuery.data
 
   useEffect(() => {
     if (order) updateStoredOrderSnapshot(order)
@@ -69,13 +69,8 @@ function BookingCancelledPage() {
 
   if (!orderId) return <OrderMissingState title="Отменённый заказ не найден" />
   if (orderQuery.isLoading && !order) return <OrderLoadingState orderId={orderId} />
-  if (orderQuery.isError && !order) {
-    return (
-      <OrderErrorState
-        message={orderQuery.error.message}
-        onRetry={() => void orderQuery.refetch()}
-      />
-    )
+  if (orderQuery.isError) {
+    return <OrderErrorState error={orderQuery.error} onRetry={() => void orderQuery.refetch()} />
   }
   if (!order) return null
 
@@ -116,7 +111,6 @@ function BookingCancelledPage() {
     order.userMessage ||
     failedStep?.userMessage ||
     (failedStep ? defaultReasons[failedStep.type] : null) ||
-    order.failureReason ||
     'Заказ отменён'
   const history = historyQuery.data?.length ? historyQuery.data : order.operationHistory
 
@@ -151,7 +145,10 @@ function BookingCancelledPage() {
           )
         })}
       </div>
-      <OrderHistoryList history={history} />
+      <OrderHistoryList
+        history={history}
+        onRetry={historyQuery.isError ? () => void historyQuery.refetch() : undefined}
+      />
       <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
         <Link
           to="/"

@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '@/shared/api'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { useTransferSearchQuery } from '@/entities/transfer'
@@ -447,7 +448,7 @@ function TransferPage() {
             )}
             {transferQuery.isError && (
               <p role="alert">
-                Не удалось загрузить трансферы.{' '}
+                Не удалось загрузить трансферы. {apiErrorMessage(transferQuery.error)}{' '}
                 <button
                   type="button"
                   onClick={() => void transferQuery.refetch()}
