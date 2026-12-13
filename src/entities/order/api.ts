@@ -4,14 +4,40 @@ import type {
   CreateOrderPayload,
   OrderDto,
   OrderOperationHistoryDto,
+  OrderPageDto,
+  OrderStatus,
   ReplaceHotelPayload,
 } from './types'
 
 export const orderKeys = {
   all: ['orders'] as const,
+  lists: () => [...orderKeys.all, 'list'] as const,
+  list: (params?: { status?: OrderStatus; page?: number; size?: number }) =>
+    [...orderKeys.lists(), params ?? {}] as const,
   details: () => [...orderKeys.all, 'detail'] as const,
   detail: (orderId: string) => [...orderKeys.details(), orderId] as const,
   history: (orderId: string) => [...orderKeys.detail(orderId), 'history'] as const,
+}
+
+export function ordersListQueryOptions(
+  params?: { status?: OrderStatus; page?: number; size?: number },
+  enabled = true,
+) {
+  return queryOptions({
+    queryKey: orderKeys.list(params),
+    queryFn: ({ signal }) =>
+      apiRequest<OrderPageDto>('/api/v1/orders', {
+        method: 'GET',
+        params: {
+          status: params?.status,
+          page: params?.page ?? 0,
+          size: params?.size ?? 20,
+        },
+        signal,
+      }),
+    enabled,
+    staleTime: 10_000,
+  })
 }
 
 export function orderDetailQueryOptions(orderId: string, enabled = Boolean(orderId)) {
@@ -23,7 +49,7 @@ export function orderDetailQueryOptions(orderId: string, enabled = Boolean(order
         signal,
       }),
     enabled,
-    staleTime: 10_000,
+    staleTime: 2_000,
   })
 }
 
@@ -39,25 +65,58 @@ export function orderHistoryQueryOptions(orderId: string, enabled = Boolean(orde
         },
       ),
     enabled,
-    staleTime: 10_000,
+    staleTime: 2_000,
   })
 }
 
-export function useOrderQuery(orderId: string, enabled = Boolean(orderId)) {
-  return useQuery(orderDetailQueryOptions(orderId, enabled))
+export function useOrdersListQuery(
+  params?: { status?: OrderStatus; page?: number; size?: number },
+  enabled = true,
+  refetchInterval?: ReturnType<typeof ordersListQueryOptions>['refetchInterval'],
+) {
+  return useQuery({
+    ...ordersListQueryOptions(params, enabled),
+    ...(refetchInterval !== undefined ? { refetchInterval } : {}),
+  })
 }
 
-export function useOrderHistoryQuery(orderId: string, enabled = Boolean(orderId)) {
-  return useQuery(orderHistoryQueryOptions(orderId, enabled))
+export function useOrderQuery(
+  orderId: string,
+  enabled = Boolean(orderId),
+  refetchInterval?: ReturnType<typeof orderDetailQueryOptions>['refetchInterval'],
+) {
+  return useQuery({
+    ...orderDetailQueryOptions(orderId, enabled),
+    ...(refetchInterval !== undefined ? { refetchInterval } : {}),
+  })
+}
+
+export function useOrderHistoryQuery(
+  orderId: string,
+  enabled = Boolean(orderId),
+  refetchInterval?: ReturnType<typeof orderHistoryQueryOptions>['refetchInterval'],
+) {
+  return useQuery({
+    ...orderHistoryQueryOptions(orderId, enabled),
+    ...(refetchInterval !== undefined ? { refetchInterval } : {}),
+  })
 }
 
 export function useCreateOrderMutation() {
   const queryClient = useQueryClient()
 
-  return useMutation<OrderDto, ApiError, { payload: CreateOrderPayload; idempotencyKey?: string }>({
-    mutationFn: ({ payload, idempotencyKey }) =>
+  return useMutation<
+    OrderDto,
+    ApiError,
+    { payload: CreateOrderPayload; idempotencyKey?: string; start?: boolean; async?: boolean }
+  >({
+    mutationFn: ({ payload, idempotencyKey, start, async }) =>
       apiRequest<OrderDto, CreateOrderPayload>('/api/v1/orders', {
         method: 'POST',
+        params: {
+          ...(start !== undefined ? { start } : {}),
+          ...(async !== undefined ? { async } : {}),
+        },
         body: payload,
         idempotencyKey: idempotencyKey ?? createRequestId(),
       }),
@@ -117,6 +176,41 @@ export function useStartOrderMutation(orderId: string) {
         method: 'POST',
       }),
     applyOptimistic: (order) => ({ ...order, status: 'PROCESSING' }),
+  })
+}
+
+export function useConfirmPriceMutation(orderId: string) {
+  return useOptimisticOrderMutation(orderId, {
+    mutationFn: () =>
+      apiRequest<OrderDto>(`/api/v1/orders/${encodeURIComponent(orderId)}/confirm-price`, {
+        method: 'POST',
+        params: { async: true },
+      }),
+    applyOptimistic: (order) => ({
+      ...order,
+      status: 'PROCESSING',
+      bookingSteps: order.bookingSteps.map((step) =>
+        step.status === 'AWAITING_PRICE_CONFIRMATION'
+          ? {
+              ...step,
+              status: 'CONFIRMED',
+              price: step.proposedPrice ?? step.price,
+              proposedPrice: null,
+              previousPrice: null,
+            }
+          : step,
+      ),
+    }),
+  })
+}
+
+export function useRejectPriceMutation(orderId: string) {
+  return useOptimisticOrderMutation(orderId, {
+    mutationFn: () =>
+      apiRequest<OrderDto>(`/api/v1/orders/${encodeURIComponent(orderId)}/reject-price`, {
+        method: 'POST',
+      }),
+    applyOptimistic: (order) => ({ ...order, status: 'CANCELLING' }),
   })
 }
 

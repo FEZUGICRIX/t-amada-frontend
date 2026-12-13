@@ -1,61 +1,125 @@
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
-import formatPrice from '@/pages/flight-selection/formatPrice'
-import BookingTripDetails from '@/pages/booking-progress/BookingTripDetails'
-import { readBooking, STEP_MS } from '@/pages/booking-progress/bookingData'
+import { useEffect } from 'react'
+import { useOrderHistoryQuery, useOrderQuery, type BookingStepDto } from '@/entities/order'
+import {
+  readStoredBookingById,
+  resolveActiveOrderId,
+  updateStoredOrderSnapshot,
+} from '@/pages/booking-progress/bookingData'
+import { BookingStepCard } from '@/pages/booking-progress/BookingStepCard'
+import { OrderHistoryList } from '@/pages/booking-progress/OrderHistoryList'
+import {
+  OrderErrorState,
+  OrderLoadingState,
+  OrderMissingState,
+} from '@/pages/booking-progress/OrderLoadState'
+import BookingBackground from '@/shared/BookingBackground'
 
-const reasons: Record<string, string> = {
-  flight: 'Авиабилет не подтвердил бронирование',
-  hotel: 'Отель не подтвердил бронирование',
-  insurance: 'Страховка не подтвердилась',
-  transfer: 'Трансфер не подтвердился',
+const defaultReasons: Record<string, string> = {
+  FLIGHT: 'Авиабилет не подтвердил бронирование',
+  HOTEL: 'Отель не подтвердил бронирование',
+  INSURANCE: 'Страховка не подтвердилась',
+  TRANSFER: 'Трансфер не подтвердился',
 }
+
 const failedLabels: Record<string, string> = {
-  flight: 'Не подтверждён',
-  hotel: 'Не подтверждён',
-  insurance: 'Не подтверждена',
-  transfer: 'Не подтверждён',
+  FLIGHT: 'Не подтверждён',
+  HOTEL: 'Не подтверждён',
+  INSURANCE: 'Не подтверждена',
+  TRANSFER: 'Не подтверждён',
 }
+
 const pendingLabels: Record<string, string> = {
-  flight: 'Не оформлен',
-  hotel: 'Не оформлен',
-  insurance: 'Не оформлена',
-  transfer: 'Не оформлен',
+  FLIGHT: 'Не оформлен',
+  HOTEL: 'Не оформлен',
+  INSURANCE: 'Не оформлена',
+  TRANSFER: 'Не оформлен',
+}
+
+function getCancelledStepBadge(step: BookingStepDto): { label: string; className: string } {
+  if (step.status === 'FAILED') {
+    return {
+      label: failedLabels[step.type] ?? 'Не подтверждена',
+      className: 'bg-[#fff0ef] text-[#bd291f]',
+    }
+  }
+  if (step.status === 'CANCELLED') {
+    return { label: 'Отменён', className: 'bg-[#fff0ef] text-[#bd291f]' }
+  }
+  if (step.status === 'CANCELLING') {
+    return { label: 'Отменяем', className: 'bg-[#fff0ef] text-[#bd291f]' }
+  }
+  return {
+    label: pendingLabels[step.type] ?? 'Не оформлена',
+    className: 'bg-[#f0f1f3] text-text-primary',
+  }
 }
 
 function BookingCancelledPage() {
-  const [booking] = useState(readBooking)
-  const [openedAt] = useState(Date.now)
-  const failedIndex =
-    booking?.services.findIndex((service) => service.id === booking.failedServiceId) ?? -1
-  if (!booking || failedIndex < 0)
+  const orderId = resolveActiveOrderId() ?? ''
+  const stored = readStoredBookingById(orderId)
+
+  const orderQuery = useOrderQuery(orderId, Boolean(orderId))
+  const historyQuery = useOrderHistoryQuery(orderId, Boolean(orderId))
+  const order = orderQuery.data ?? stored?.order
+
+  useEffect(() => {
+    if (order) updateStoredOrderSnapshot(order)
+  }, [order])
+
+  if (!orderId) return <OrderMissingState title="Отменённый заказ не найден" />
+  if (orderQuery.isLoading && !order) return <OrderLoadingState orderId={orderId} />
+  if (orderQuery.isError && !order) {
     return (
-      <section className="py-10">
-        <h1 className="text-2xl font-semibold">Отменённый заказ не найден</h1>
-        <Link
-          to="/review"
-          className="mt-4 inline-flex rounded-xl bg-accent px-5 py-3 font-semibold"
-        >
-          К проверке поездки
-        </Link>
-      </section>
+      <OrderErrorState
+        message={orderQuery.error.message}
+        onRetry={() => void orderQuery.refetch()}
+      />
     )
-  if (openedAt < booking.startedAt + (failedIndex + 1) * STEP_MS)
+  }
+  if (!order) return null
+
+  if (order.status !== 'CANCELLED' && order.status !== 'COMPLETED') {
     return (
       <section className="py-10">
         <h1 className="text-2xl font-semibold">Бронирование ещё не завершено</h1>
         <Link
           to="/booking"
+          search={{ orderId: order.id }}
           className="mt-4 inline-flex rounded-xl bg-accent px-5 py-3 font-semibold"
         >
           Посмотреть статус
         </Link>
       </section>
     )
-  const failed = booking.services[failedIndex]
-  const reason = reasons[failed.id] ?? `${failed.name}: бронирование не подтверждено`
-  const time = (value: number) =>
-    new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date(value))
+  }
+
+  if (order.status !== 'CANCELLED') {
+    return (
+      <section className="py-10">
+        <h1 className="text-2xl font-semibold">Отменённый заказ не найден</h1>
+        <Link
+          to="/booking/success"
+          search={{ orderId: order.id }}
+          className="mt-4 inline-flex rounded-xl bg-accent px-5 py-3 font-semibold"
+        >
+          Открыть заказ
+        </Link>
+      </section>
+    )
+  }
+
+  const steps = order.bookingSteps ?? []
+  const flightCount = steps.filter((s) => s.type === 'FLIGHT').length
+  const failedStep = steps.find((step) => step.status === 'FAILED')
+  const reason =
+    order.userMessage ||
+    failedStep?.userMessage ||
+    (failedStep ? defaultReasons[failedStep.type] : null) ||
+    order.failureReason ||
+    'Заказ отменён'
+  const history = historyQuery.data?.length ? historyQuery.data : order.operationHistory
+
   return (
     <section className="relative isolate min-h-[calc(100vh-80px)] pt-6 pb-[200px] sm:pt-10 md:pb-[240px]">
       <BookingBackground />
@@ -72,67 +136,22 @@ function BookingCancelledPage() {
         </div>
         <p className="hidden text-sm font-semibold sm:block">Заказ отменён</p>
       </header>
-      <div className="mt-4 overflow-hidden rounded-2xl border border-[#e1e4e8] sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible sm:rounded-none sm:border-0">
-        {booking.services.map((service, index) => {
-          const status =
-            index === failedIndex
-              ? (failedLabels[service.id] ?? 'Не подтверждена')
-              : index < failedIndex
-                ? 'Отменён'
-                : (pendingLabels[service.id] ?? 'Не оформлена')
+      <div className="mt-4 overflow-hidden rounded-2xl border border-[#e1e4e8] md:grid md:grid-cols-2 md:gap-3 md:overflow-visible md:rounded-none md:border-0">
+        {steps.map((step) => {
+          const badge = getCancelledStepBadge(step)
           return (
-            <div
-              key={service.id}
-              className="flex min-h-16 items-start justify-between gap-3 border-b border-[#e1e4e8] bg-white px-4 py-4 last:border-b-0 sm:rounded-2xl sm:border sm:p-5"
-            >
-              <div className="min-w-0 flex-1">
-                <h2 className="font-semibold">{service.name}</h2>
-                <BookingTripDetails trip={booking.trip} service={service} />
-                <p className="mt-1 hidden text-sm text-text-secondary sm:block">
-                  {formatPrice(service.price)}
-                </p>
-              </div>
-              <span
-                className={`shrink-0 rounded-lg px-3 py-2 text-xs font-semibold ${index <= failedIndex ? 'bg-[#fff0ef] text-[#bd291f]' : 'bg-[#f0f1f3] text-text-primary'}`}
-              >
-                {status}
-              </span>
-            </div>
+            <BookingStepCard
+              key={step.id}
+              step={step}
+              trip={stored?.trip}
+              hasMultipleFlights={flightCount > 1}
+              badgeText={badge.label}
+              badgeClassName={badge.className}
+            />
           )
         })}
       </div>
-      {booking.paymentStatus === 'not_charged' && (
-        <div className="mt-4 rounded-2xl bg-[#f3f4f5] p-4 text-sm leading-6 text-text-secondary">
-          <strong>Списание не выполнено</strong>
-          <p>Деньги за поездку не будут списаны с карты.</p>
-        </div>
-      )}
-      <div className="mt-4 hidden rounded-2xl border border-[#e1e4e8] p-5 sm:block">
-        <h2 className="text-xl font-semibold">История заказа</h2>
-        <ul className="mt-3 space-y-2 text-sm">
-          <li className="flex items-center gap-3">
-            <span className="w-12 shrink-0 text-text-secondary">{time(booking.startedAt)}</span>
-            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#188a52]" />
-            Заказ создан
-          </li>
-          <li className="flex items-center gap-3">
-            <span className="w-12 shrink-0 text-text-secondary">
-              {time(booking.startedAt + (failedIndex + 1) * STEP_MS)}
-            </span>
-            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#bd291f]" />
-            {reason}
-          </li>
-          {failedIndex > 0 && (
-            <li className="flex items-center gap-3">
-              <span className="w-12 shrink-0 text-text-secondary">
-                {time(booking.startedAt + (failedIndex + 1) * STEP_MS)}
-              </span>
-              <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#188a52]" />
-              Подтверждённые услуги отменены
-            </li>
-          )}
-        </ul>
-      </div>
+      <OrderHistoryList history={history} />
       <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
         <Link
           to="/"
@@ -151,4 +170,3 @@ function BookingCancelledPage() {
   )
 }
 export default BookingCancelledPage
-import BookingBackground from '@/shared/BookingBackground'

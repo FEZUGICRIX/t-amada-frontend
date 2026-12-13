@@ -1,16 +1,66 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import type { OrderDto } from '@/entities/order'
 import BookingSuccessPage from './BookingSuccessPage'
 import { outboundFlights } from '@/pages/flight-selection/mockFlights'
+
+const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigate,
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <BookingSuccessPage />
+    </QueryClientProvider>,
+  )
+}
+
+function makeOrder(overrides: Partial<OrderDto> = {}): OrderDto {
+  return {
+    id: '0199f000-0000-7000-8000-000000000222',
+    status: 'COMPLETED',
+    createdAt: '2026-12-01T10:00:00Z',
+    updatedAt: '2026-12-01T10:00:10Z',
+    basePrice: 4000,
+    serviceFee: 26.8,
+    totalPrice: 4026.8,
+    bookingSteps: [
+      {
+        id: 's1',
+        type: 'FLIGHT',
+        resourceId: 'rf',
+        status: 'CONFIRMED',
+        externalId: 'ext-f',
+        price: 2000,
+      },
+      {
+        id: 's2',
+        type: 'INSURANCE',
+        resourceId: 'ri',
+        status: 'CONFIRMED',
+        externalId: 'ext-i',
+        price: 2000,
+      },
+    ],
+    ...overrides,
+  }
+}
+
 describe('Успешное бронирование', () => {
   beforeEach(() => {
+    vi.restoreAllMocks()
+    navigate.mockClear()
     sessionStorage.clear()
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-12-01T10:00:10Z'))
+    localStorage.clear()
+    window.history.replaceState({}, '', '/booking/success')
     HTMLDialogElement.prototype.showModal = function () {
       this.setAttribute('open', '')
     }
@@ -19,13 +69,22 @@ describe('Успешное бронирование', () => {
       this.dispatchEvent(new Event('close'))
     }
   })
-  afterEach(() => vi.useRealTimers())
-  it('показывает только выбранные услуги и итог после завершения', () => {
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('показывает только выбранные услуги и итог после завершения', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/booking/success?orderId=0199f000-0000-7000-8000-000000000222',
+    )
     sessionStorage.setItem(
-      'demo-booking',
+      'active-order',
       JSON.stringify({
-        startedAt: Date.now() - 9000,
-        total: 4667,
+        orderId: '0199f000-0000-7000-8000-000000000222',
+        startedAt: Date.now(),
         trip: {
           origin: 'Москва',
           destination: 'Сочи',
@@ -33,33 +92,54 @@ describe('Успешное бронирование', () => {
           returnDate: '2026-12-03',
           passengers: 2,
         },
-        services: [
-          { id: 'flight', name: 'Авиабилет', price: 2000 },
-          { id: 'insurance', name: 'Страховка', price: 2000 },
-        ],
       }),
     )
-    render(<BookingSuccessPage />)
-    expect(screen.getByRole('heading', { name: 'Поездка забронирована' })).toBeInTheDocument()
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).endsWith('/history')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify([
+              {
+                id: 'h1',
+                operationType: 'ORDER_COMPLETED',
+                status: 'COMPLETED',
+                userMessage: 'Все услуги подтверждены',
+                createdAt: '2026-12-01T10:00:10Z',
+              },
+            ]),
+            { status: 200 },
+          ),
+        )
+      }
+      return Promise.resolve(new Response(JSON.stringify(makeOrder()), { status: 200 }))
+    })
+
+    renderPage()
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Поездка забронирована' })).toBeInTheDocument()
+    })
     expect(screen.getByText('Авиабилет')).toBeInTheDocument()
-    expect(screen.getByText(/4 667 ₽/)).toBeInTheDocument()
+    expect(screen.getByText(/4 026,80 ₽/)).toBeInTheDocument()
     expect(screen.getAllByText(/2 человека/).length).toBeGreaterThan(0)
     expect(screen.getAllByText('Готово')).toHaveLength(2)
+    expect(screen.getByText('Все услуги подтверждены')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'На главную' })).toHaveAttribute('href', '/')
     expect(screen.getByRole('link', { name: 'Открыть поездку' })).toHaveAttribute('href', '/trips')
   })
-  it('показывает состав пассажиров, рейс с пересадкой и выбранные услуги из заказа', () => {
+
+  it('показывает состав пассажиров, рейс с пересадкой и выбранные услуги из заказа', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/booking/success?orderId=0199f000-0000-7000-8000-000000000222',
+    )
     sessionStorage.setItem(
-      'demo-booking',
+      'active-order',
       JSON.stringify({
-        startedAt: Date.now() - 20000,
-        total: 4667,
-        services: [
-          { id: 'flight', name: 'Авиабилет', price: 2000 },
-          { id: 'hotel', name: 'Отель', price: 2000 },
-          { id: 'insurance', name: 'Страховка', price: 500 },
-          { id: 'transfer', name: 'Трансфер', price: 500 },
-        ],
+        orderId: '0199f000-0000-7000-8000-000000000222',
+        startedAt: Date.now(),
         trip: {
           origin: 'Москва',
           destination: 'Сочи',
@@ -78,8 +158,57 @@ describe('Успешное бронирование', () => {
         },
       }),
     )
-    render(<BookingSuccessPage />)
-    expect(screen.getAllByText(/2 взрослых, 1 ребёнок/).length).toBeGreaterThan(0)
+
+    const fullOrder = makeOrder({
+      bookingSteps: [
+        {
+          id: 's1',
+          type: 'FLIGHT',
+          resourceId: 'rf',
+          status: 'CONFIRMED',
+          externalId: 'ext-f',
+          price: 2000,
+        },
+        {
+          id: 's2',
+          type: 'HOTEL',
+          resourceId: 'rh',
+          status: 'CONFIRMED',
+          externalId: 'ext-h',
+          price: 2000,
+        },
+        {
+          id: 's3',
+          type: 'INSURANCE',
+          resourceId: 'ri',
+          status: 'CONFIRMED',
+          externalId: 'ext-i',
+          price: 500,
+        },
+        {
+          id: 's4',
+          type: 'TRANSFER',
+          resourceId: 'rt',
+          status: 'CONFIRMED',
+          externalId: 'ext-t',
+          price: 500,
+        },
+      ],
+    })
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).endsWith('/history')) {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }))
+      }
+      return Promise.resolve(new Response(JSON.stringify(fullOrder), { status: 200 }))
+    })
+
+    renderPage()
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/2 взрослых, 1 ребёнок/).length).toBeGreaterThan(0)
+    })
+
     fireEvent.click(screen.getByRole('button', { name: 'Подробнее: Авиабилет' }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByText('Вылет · 1 декабря')).toBeInTheDocument()
@@ -89,6 +218,7 @@ describe('Успешное бронирование', () => {
     expect(within(dialog).getByText(/Казань · KZN · 2 ч/)).toBeInTheDocument()
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Закрыть' })[0])
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('button', { name: 'Подробнее: Отель' }))
     expect(within(screen.getByRole('dialog')).getByText('Sea Galaxy')).toBeInTheDocument()
     fireEvent.click(
@@ -97,20 +227,31 @@ describe('Успешное бронирование', () => {
     expect(screen.getByText(/Базовая защита/)).toBeInTheDocument()
     expect(screen.getByText(/Стандарт · в отель/)).toBeInTheDocument()
   })
-  it('не показывает успешный результат до окончания', () => {
-    sessionStorage.setItem(
-      'demo-booking',
-      JSON.stringify({
-        startedAt: Date.now(),
-        total: 2000,
-        services: [{ id: 'flight', name: 'Авиабилет', price: 2000 }],
-      }),
+
+  it('не показывает успешный результат до окончания', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/booking/success?orderId=0199f000-0000-7000-8000-000000000222',
     )
-    render(<BookingSuccessPage />)
-    expect(screen.getByText('Бронирование ещё не завершено')).toBeInTheDocument()
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).endsWith('/history')) {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }))
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(makeOrder({ status: 'PROCESSING' })), { status: 200 }),
+      )
+    })
+
+    renderPage()
+
+    await waitFor(() => {
+      expect(screen.getByText('Бронирование ещё не завершено')).toBeInTheDocument()
+    })
   })
+
   it('показывает сообщение при отсутствии заказа', () => {
-    render(<BookingSuccessPage />)
+    renderPage()
     expect(screen.getByText('Заказ не найден')).toBeInTheDocument()
   })
 })

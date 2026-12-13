@@ -1,65 +1,99 @@
-import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { useEffect } from 'react'
+import { useCancelOrderMutation, useOrderHistoryQuery, useOrderQuery } from '@/entities/order'
 import formatPrice from '@/pages/flight-selection/formatPrice'
-import { readBooking, STEP_MS, type BookingTrip } from '@/pages/booking-progress/bookingData'
-import { readTransferTrip } from '@/pages/transfer/transferTrip'
-import BookingTripDetails from '@/pages/booking-progress/BookingTripDetails'
+import {
+  formatOrderCode,
+  readStoredBookingById,
+  resolveActiveOrderId,
+  updateStoredOrderSnapshot,
+} from '@/pages/booking-progress/bookingData'
+import { BookingStepCard } from '@/pages/booking-progress/BookingStepCard'
+import { OrderHistoryList } from '@/pages/booking-progress/OrderHistoryList'
+import {
+  OrderErrorState,
+  OrderLoadingState,
+  OrderMissingState,
+} from '@/pages/booking-progress/OrderLoadState'
+import BookingBackground from '@/shared/BookingBackground'
 
 function BookingSuccessPage() {
-  const [booking] = useState(readBooking)
-  const [openedAt] = useState(Date.now)
-  if (!booking)
+  const navigate = useNavigate()
+  const orderId = resolveActiveOrderId() ?? ''
+  const stored = readStoredBookingById(orderId)
+
+  const orderQuery = useOrderQuery(orderId, Boolean(orderId))
+  const historyQuery = useOrderHistoryQuery(orderId, Boolean(orderId))
+  const cancelOrder = useCancelOrderMutation(orderId)
+
+  const order = orderQuery.data ?? stored?.order
+
+  useEffect(() => {
+    if (order) updateStoredOrderSnapshot(order)
+  }, [order])
+
+  useEffect(() => {
+    if (!order) return
+    if (order.status === 'CANCELLING' || order.status === 'FAILED') {
+      void navigate({ to: '/booking', search: { orderId: order.id }, replace: true })
+    } else if (order.status === 'CANCELLED') {
+      void navigate({ to: '/booking/cancelled', search: { orderId: order.id }, replace: true })
+    }
+  }, [order, navigate])
+
+  if (!orderId) {
     return (
-      <section className="py-10">
-        <h1 className="text-2xl font-semibold">Заказ не найден</h1>
-        <p className="mt-2 text-text-secondary">
-          Вернитесь к проверке поездки, чтобы начать оформление.
-        </p>
-        <Link
-          to="/review"
-          className="mt-4 inline-flex rounded-xl bg-accent px-5 py-3 font-semibold"
-        >
-          К проверке поездки
-        </Link>
-      </section>
+      <OrderMissingState
+        title="Заказ не найден"
+        description="Вернитесь к проверке поездки, чтобы начать оформление."
+      />
     )
-  if (
-    booking.failedServiceId &&
-    booking.services.some((service) => service.id === booking.failedServiceId)
-  )
+  }
+  if (orderQuery.isLoading && !order) return <OrderLoadingState orderId={orderId} />
+  if (orderQuery.isError && !order) {
+    return (
+      <OrderErrorState
+        message={orderQuery.error.message}
+        onRetry={() => void orderQuery.refetch()}
+      />
+    )
+  }
+  if (!order) return null
+
+  if (order.status === 'CANCELLED') {
     return (
       <section className="py-10">
         <h1 className="text-2xl font-semibold">Заказ не подтверждён</h1>
         <Link
           to="/booking/cancelled"
+          search={{ orderId: order.id }}
           className="mt-4 inline-flex rounded-xl bg-accent px-5 py-3 font-semibold"
         >
           Посмотреть результат
         </Link>
       </section>
     )
-  if (openedAt < booking.startedAt + booking.services.length * STEP_MS)
+  }
+
+  if (order.status !== 'COMPLETED') {
     return (
       <section className="py-10">
         <h1 className="text-2xl font-semibold">Бронирование ещё не завершено</h1>
         <Link
           to="/booking"
+          search={{ orderId: order.id }}
           className="mt-4 inline-flex rounded-xl bg-accent px-5 py-3 font-semibold"
         >
           Посмотреть статус
         </Link>
       </section>
     )
-  const currentTrip = readTransferTrip()
-  const trip: BookingTrip = booking.trip ?? {
-    origin: currentTrip.outbound?.departure.city ?? '',
-    destination: currentTrip.outbound?.arrival.city ?? '',
-    departureDate: currentTrip.search?.departureDate ?? null,
-    returnDate: currentTrip.search?.isOneWay ? null : (currentTrip.search?.returnDate ?? null),
-    passengers: currentTrip.passengers,
   }
-  const time = (value: number) =>
-    new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date(value))
+
+  const steps = order.bookingSteps ?? []
+  const flightCount = steps.filter((s) => s.type === 'FLIGHT').length
+  const history = historyQuery.data?.length ? historyQuery.data : order.operationHistory
+
   return (
     <section className="relative isolate min-h-[calc(100vh-80px)] pt-6 pb-[200px] sm:pt-10 md:pb-[240px]">
       <BookingBackground />
@@ -73,55 +107,50 @@ function BookingSuccessPage() {
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-semibold sm:text-3xl">Поездка забронирована</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Заказ № {booking.startedAt.toString().slice(-6)} · {formatPrice(booking.total)}
+            Заказ № {formatOrderCode(order.id)} · {formatPrice(order.totalPrice)}
           </p>
         </div>
         <p className="hidden shrink-0 text-sm font-semibold sm:block">Все услуги готовы</p>
       </header>
-      <div className="mt-4 overflow-hidden rounded-2xl border border-[#e1e4e8] sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible sm:rounded-none sm:border-0">
-        {booking.services.map((service) => (
-          <div
-            key={service.id}
-            className="flex min-h-16 items-start justify-between gap-3 border-b border-[#e1e4e8] bg-white px-4 py-4 last:border-b-0 sm:rounded-2xl sm:border sm:p-5"
-          >
-            <div>
-              <h2 className="font-semibold">{service.name}</h2>
-              <BookingTripDetails trip={trip} service={service} />
-              <p className="mt-1 text-sm text-text-secondary">{formatPrice(service.price)}</p>
-            </div>
-            <span className="shrink-0 rounded-lg bg-[#e7f6ec] px-3 py-2 text-xs font-semibold text-[#13864c]">
-              Готово
-            </span>
-          </div>
+      <div className="mt-4 overflow-hidden rounded-2xl border border-[#e1e4e8] md:grid md:grid-cols-2 md:gap-3 md:overflow-visible md:rounded-none md:border-0">
+        {steps.map((step) => (
+          <BookingStepCard
+            key={step.id}
+            step={step}
+            trip={stored?.trip}
+            hasMultipleFlights={flightCount > 1}
+            badgeText="Готово"
+            badgeClassName="bg-[#e7f6ec] text-[#13864c]"
+          />
         ))}
       </div>
-      <div className="mt-4 hidden rounded-2xl border border-[#e1e4e8] p-5 sm:block">
-        <h2 className="text-xl font-semibold">История заказа</h2>
-        <ul className="mt-3 space-y-2 text-sm">
-          <li className="flex items-center gap-3">
-            <span className="w-12 shrink-0 text-text-secondary">{time(booking.startedAt)}</span>
-            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#188a52]" />
-            Заказ создан
-          </li>
-          <li className="flex items-center gap-3">
-            <span className="w-12 shrink-0 text-text-secondary">
-              {time(booking.startedAt + booking.services.length * STEP_MS)}
-            </span>
-            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#188a52]" />
-            Все услуги подтверждены
-          </li>
-        </ul>
-      </div>
+      <OrderHistoryList history={history} />
+      {cancelOrder.isError && (
+        <div
+          role="alert"
+          className="mt-4 rounded-2xl border border-[#f5c2bf] bg-[#fff5f4] p-3.5 text-sm text-[#8a1f17]"
+        >
+          {cancelOrder.error.message}
+        </div>
+      )}
       <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+        <button
+          type="button"
+          disabled={cancelOrder.isPending}
+          onClick={() => cancelOrder.mutate()}
+          className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-[#cfd3d8] bg-white px-3 text-sm font-semibold text-text-primary hover:bg-[#f5f6f7] disabled:opacity-60 sm:px-5"
+        >
+          {cancelOrder.isPending ? 'Отменяем…' : 'Отменить заказ'}
+        </button>
         <Link
           to="/"
-          className="flex min-h-11 items-center justify-center rounded-xl bg-[#e7e9ec] px-2 sm:px-6 text-sm font-semibold hover:brightness-95"
+          className="flex min-h-11 items-center justify-center rounded-xl bg-[#e7e9ec] px-2 text-sm font-semibold hover:brightness-95 sm:px-6"
         >
           На главную
         </Link>
         <Link
           to="/trips"
-          className="flex min-h-11 items-center justify-center rounded-xl bg-accent px-2 sm:px-6 text-sm font-semibold text-text-primary no-underline hover:brightness-95"
+          className="col-span-2 flex min-h-11 items-center justify-center rounded-xl bg-accent px-2 text-sm font-semibold text-text-primary no-underline hover:brightness-95 sm:col-span-1 sm:px-6"
         >
           Открыть поездку
         </Link>
@@ -130,4 +159,3 @@ function BookingSuccessPage() {
   )
 }
 export default BookingSuccessPage
-import BookingBackground from '@/shared/BookingBackground'

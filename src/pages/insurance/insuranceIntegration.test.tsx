@@ -168,7 +168,12 @@ describe('API страховок', () => {
 
     view.unmount()
 
-    render(<TripReviewPage />)
+    const reviewClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={reviewClient}>
+        <TripReviewPage />
+      </QueryClientProvider>,
+    )
     const reviewInsurance = screen.getByRole('heading', { name: 'Страховка' }).closest('article')!
     expect(within(reviewInsurance).getByText('Базовый медицинский полис')).toBeInTheDocument()
     expect(

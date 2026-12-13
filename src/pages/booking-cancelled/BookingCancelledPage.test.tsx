@@ -1,71 +1,165 @@
-import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import type { OrderDto } from '@/entities/order'
 import BookingCancelledPage from './BookingCancelledPage'
+
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))
-const services = [
-  { id: 'flight', name: 'Авиабилет', price: 2000 },
-  { id: 'hotel', name: 'Отель', price: 3000 },
-  { id: 'insurance', name: 'Страховка', price: 500 },
-]
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <BookingCancelledPage />
+    </QueryClientProvider>,
+  )
+}
+
+function makeOrder(overrides: Partial<OrderDto> = {}): OrderDto {
+  return {
+    id: '0199f000-0000-7000-8000-000000000333',
+    status: 'CANCELLED',
+    createdAt: '2026-12-01T10:00:00Z',
+    updatedAt: '2026-12-01T10:00:20Z',
+    basePrice: 5500,
+    serviceFee: 36.85,
+    totalPrice: 5536.85,
+    userMessage: 'Отель не подтвердил бронирование',
+    bookingSteps: [
+      {
+        id: 's1',
+        type: 'FLIGHT',
+        resourceId: 'rf',
+        status: 'CANCELLED',
+        externalId: 'ext-f',
+        price: 2000,
+      },
+      {
+        id: 's2',
+        type: 'HOTEL',
+        resourceId: 'rh',
+        status: 'FAILED',
+        externalId: null,
+        price: 3000,
+      },
+      {
+        id: 's3',
+        type: 'INSURANCE',
+        resourceId: 'ri',
+        status: 'PENDING',
+        externalId: null,
+        price: 500,
+      },
+    ],
+    ...overrides,
+  }
+}
+
 describe('Отмена бронирования', () => {
   beforeEach(() => {
+    vi.restoreAllMocks()
     sessionStorage.clear()
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-12-01T10:00:20Z'))
+    localStorage.clear()
+    window.history.replaceState({}, '', '/booking/cancelled')
   })
-  afterEach(() => vi.useRealTimers())
-  it('показывает причину и статусы услуг при отказе отеля', () => {
-    sessionStorage.setItem(
-      'demo-booking',
-      JSON.stringify({
-        startedAt: Date.now() - 10000,
-        total: 6167,
-        services,
-        failedServiceId: 'hotel',
-        paymentStatus: 'not_charged',
-      }),
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('показывает причину и статусы услуг при отказе отеля', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/booking/cancelled?orderId=0199f000-0000-7000-8000-000000000333',
     )
-    render(<BookingCancelledPage />)
-    expect(screen.getByRole('heading', { name: 'Заказ отменён' })).toBeInTheDocument()
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).endsWith('/history')) {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }))
+      }
+      return Promise.resolve(new Response(JSON.stringify(makeOrder()), { status: 200 }))
+    })
+
+    renderPage()
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Заказ отменён' })).toBeInTheDocument()
+    })
     expect(screen.getAllByText('Отель не подтвердил бронирование').length).toBeGreaterThan(0)
     expect(screen.getByText('Отменён')).toBeInTheDocument()
     expect(screen.getByText('Не подтверждён')).toBeInTheDocument()
     expect(screen.getByText('Не оформлена')).toBeInTheDocument()
-    expect(screen.getByText('Списание не выполнено')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Собрать заново' })).toHaveAttribute('href', '/')
   })
-  it('показывает отказ первой услуги и не утверждает статус оплаты без данных', () => {
-    sessionStorage.setItem(
-      'demo-booking',
-      JSON.stringify({
-        startedAt: Date.now() - 10000,
-        total: 2000,
-        services: services.slice(0, 1),
-        failedServiceId: 'flight',
-      }),
+
+  it('показывает отказ первой услуги без утверждений об оплате', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/booking/cancelled?orderId=0199f000-0000-7000-8000-000000000333',
     )
-    render(<BookingCancelledPage />)
-    expect(screen.getByText('Не подтверждён')).toBeInTheDocument()
-    expect(screen.queryByText('Списание не выполнено')).not.toBeInTheDocument()
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).endsWith('/history')) {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }))
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify(
+            makeOrder({
+              bookingSteps: [
+                {
+                  id: 's1',
+                  type: 'FLIGHT',
+                  resourceId: 'rf',
+                  status: 'FAILED',
+                  externalId: null,
+                  price: 2000,
+                },
+              ],
+            }),
+          ),
+          { status: 200 },
+        ),
+      )
+    })
+
+    renderPage()
+
+    await waitFor(() => {
+      expect(screen.getByText('Не подтверждён')).toBeInTheDocument()
+    })
     expect(screen.queryByRole('heading', { name: 'Отель' })).not.toBeInTheDocument()
   })
-  it('не показывает отмену до завершения отказавшего шага', () => {
-    sessionStorage.setItem(
-      'demo-booking',
-      JSON.stringify({ startedAt: Date.now(), total: 2000, services, failedServiceId: 'hotel' }),
+
+  it('не показывает отмену пока заказ в CANCELLING или PROCESSING', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/booking/cancelled?orderId=0199f000-0000-7000-8000-000000000333',
     )
-    render(<BookingCancelledPage />)
-    expect(screen.getByText('Бронирование ещё не завершено')).toBeInTheDocument()
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).endsWith('/history')) {
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }))
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(makeOrder({ status: 'CANCELLING' })), { status: 200 }),
+      )
+    })
+
+    renderPage()
+
+    await waitFor(() => {
+      expect(screen.getByText('Бронирование ещё не завершено')).toBeInTheDocument()
+    })
   })
-  it('не показывает отмену без отказа', () => {
-    sessionStorage.setItem(
-      'demo-booking',
-      JSON.stringify({ startedAt: Date.now() - 10000, total: 2000, services }),
-    )
-    render(<BookingCancelledPage />)
+
+  it('показывает сообщение при отсутствии заказа', () => {
+    renderPage()
     expect(screen.getByText('Отменённый заказ не найден')).toBeInTheDocument()
   })
 })

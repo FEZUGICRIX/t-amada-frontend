@@ -75,8 +75,11 @@ export function validatePassenger(
   ])
     if (!value.trim()) errors[`${prefix}-${key}`] = message
   const birthDate = parseBirthDate(passenger.birthDate)
+  const todayIso = new Date().toISOString().slice(0, 10)
   if (!passenger.birthDate.trim()) errors[`${prefix}-birth-date`] = 'Укажите дату рождения'
   else if (!birthDate) errors[`${prefix}-birth-date`] = 'Проверьте дату в формате ДД.ММ.ГГГГ'
+  else if (birthDate >= todayIso)
+    errors[`${prefix}-birth-date`] = 'Дата рождения должна быть в прошлом'
   else if (departureDate && birthDate > departureDate)
     errors[`${prefix}-birth-date`] = 'Дата рождения не может быть позже даты вылета'
   if (birthDate && departureDate && birthDate <= departureDate) {
