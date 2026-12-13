@@ -127,7 +127,13 @@ function getActiveFilterLabels(filters: FlightFilters) {
   return labels
 }
 
-function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
+function FlightSelectionPage({
+  onComplete,
+  replaceReturn,
+}: {
+  onComplete?: () => void
+  replaceReturn?: boolean
+}) {
   const summaryRef = useRef<HTMLElement>(null)
   const [summaryHeight, setSummaryHeight] = useState(0)
   const [compositionOpen, setCompositionOpen] = useState(false)
@@ -156,8 +162,10 @@ function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
    */
   const [search] = useState(() => readSavedTripSearch({ allowPastDates: true }))
   const [isComplete, setIsComplete] = useState(false)
-  const [direction, setDirection] = useState<FlightDirection>('outbound')
   const [savedFlights] = useState(readFlightSelection)
+  const [direction, setDirection] = useState<FlightDirection>(
+    replaceReturn && savedFlights.outboundFlight && !search?.isOneWay ? 'return' : 'outbound',
+  )
   const [storedOutboundFlight, setSelectedOutboundFlight] = useState<Flight | null>(
     savedFlights.outboundFlight ?? null,
   )
@@ -209,7 +217,7 @@ function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
   const [draftFilters, setDraftFilters] = useState<FlightFilters>(createDefaultFilters)
   const [appliedFilters, setAppliedFilters] = useState<FlightFilters>(createDefaultFilters)
 
-  const isOutbound = direction === 'outbound'
+  const isOutbound = direction === 'outbound' || Boolean(replaceReturn && !selectedOutboundFlight)
   const query = isOutbound ? outboundQuery : returnQuery
   const flights = query.isPlaceholderData ? [] : (query.data ?? []).map(mapFlight)
   const filteredFlights = filterAndSortFlights(flights, appliedFilters)

@@ -1,3 +1,4 @@
+import { getReselection } from './reselection'
 import { Link } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { useOrderHistoryQuery, useOrderQuery, type BookingStepDto } from '@/entities/order'
@@ -16,7 +17,7 @@ import {
 import BookingBackground from '@/shared/BookingBackground'
 
 const defaultReasons: Record<string, string> = {
-  FLIGHT: 'Авиабилет не подтвердил бронирование',
+  FLIGHT: 'Не удалось забронировать билет',
   HOTEL: 'Отель не подтвердил бронирование',
   INSURANCE: 'Страховка не подтвердилась',
   TRANSFER: 'Трансфер не подтвердился',
@@ -106,6 +107,7 @@ function BookingCancelledPage() {
 
   const steps = order.bookingSteps ?? []
   const flightCount = steps.filter((s) => s.type === 'FLIGHT').length
+  const retry = getReselection(steps)
   const failedStep = steps.find((step) => step.status === 'FAILED')
   const reason =
     order.userMessage ||
@@ -141,7 +143,18 @@ function BookingCancelledPage() {
               hasMultipleFlights={flightCount > 1}
               badgeText={badge.label}
               badgeClassName={badge.className}
-            />
+            >
+              {retry?.id === step.id && (
+                <Link
+                  to={retry.to}
+                  state={{ replaceReturn: retry.replaceReturn }}
+                  onClick={retry.prepare}
+                  className="inline-flex min-h-10 items-center rounded-xl bg-accent px-4 text-sm font-semibold text-text-primary hover:brightness-95"
+                >
+                  {retry.label}
+                </Link>
+              )}
+            </BookingStepCard>
           )
         })}
       </div>
