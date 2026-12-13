@@ -32,7 +32,9 @@ interface RawErrorPayload {
   status?: number
   statusCode?: number
   error?: string
+  title?: string
   message?: string | string[]
+  detail?: string
   validationErrors?: Record<string, string> | string[] | null
 }
 
@@ -59,7 +61,7 @@ async function parseApiError(response: Response): Promise<ApiError> {
     })
   }
 
-  const rawMessage = payload.message
+  const rawMessage = payload.message ?? payload.detail
   const message = Array.isArray(rawMessage)
     ? rawMessage.join('; ')
     : typeof rawMessage === 'string' && rawMessage.length > 0
@@ -69,7 +71,7 @@ async function parseApiError(response: Response): Promise<ApiError> {
   return new ApiError({
     status: payload.status ?? payload.statusCode ?? response.status,
     message,
-    code: typeof payload.error === 'string' ? payload.error : undefined,
+    code: typeof payload.error === 'string' ? payload.error : payload.title,
     details: payload,
     validationErrors: payload.validationErrors ?? (Array.isArray(rawMessage) ? rawMessage : null),
   })

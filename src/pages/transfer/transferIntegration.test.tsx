@@ -229,7 +229,12 @@ describe('API трансферов', () => {
 
     view.unmount()
 
-    render(<TripReviewPage />)
+    const reviewClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={reviewClient}>
+        <TripReviewPage />
+      </QueryClientProvider>,
+    )
     const reviewTransfer = screen.getByRole('heading', { name: 'Трансфер' }).closest('article')!
     expect(
       within(reviewTransfer).getByText('Skoda Octavia (Standard) · ул. Голубая, 1А'),

@@ -89,6 +89,10 @@ const insuranceRoute = createRoute({
       throw redirect({ to: '/hotels/$hotelId/rooms', params: { hotelId: selection.hotelId } })
   },
 })
+const orderSearchSchema = (search: Record<string, unknown>): { orderId?: string } => ({
+  orderId: typeof search.orderId === 'string' && search.orderId ? search.orderId : undefined,
+})
+
 const routeTree = rootRoute.addChildren([
   searchRoute,
   flightsRoute,
@@ -101,16 +105,19 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/booking/cancelled',
+    validateSearch: orderSearchSchema,
     component: BookingCancelledPage,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/booking/success',
+    validateSearch: orderSearchSchema,
     component: BookingSuccessPage,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/booking',
+    validateSearch: orderSearchSchema,
     component: BookingProgressPage,
   }),
   createRoute({

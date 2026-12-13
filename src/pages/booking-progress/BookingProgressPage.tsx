@@ -1,154 +1,280 @@
-import { Link, useNavigate } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { useEffect, useRef } from 'react'
+import {
+  useCancelOrderMutation,
+  useConfirmPriceMutation,
+  useOrderEvents,
+  useOrderHistoryQuery,
+  useOrderQuery,
+  useRejectPriceMutation,
+  useStartOrderMutation,
+  type BookingStatus,
+} from '@/entities/order'
 import formatPrice from '@/pages/flight-selection/formatPrice'
+import BookingBackground from '@/shared/BookingBackground'
+import {
+  formatOrderCode,
+  readStoredBookingById,
+  resolveActiveOrderId,
+  updateStoredOrderSnapshot,
+} from './bookingData'
+import { BookingStepCard } from './BookingStepCard'
+import { OrderHistoryList } from './OrderHistoryList'
+import { OrderErrorState, OrderLoadingState, OrderMissingState } from './OrderLoadState'
+import { PriceConfirmationCard } from './PriceConfirmationCard'
 
-import { readBooking, STEP_MS } from './bookingData'
-import BookingTripDetails from './BookingTripDetails'
+const STEP_BADGES: Record<BookingStatus, { text: string; style: string }> = {
+  PENDING: { text: 'Ожидает', style: 'bg-[#f0f1f3] text-text-primary' },
+  PROCESSING: { text: 'Подтверждаем', style: 'bg-[#fff3cc] text-[#966000]' },
+  AWAITING_PRICE_CONFIRMATION: {
+    text: 'Изменилась цена',
+    style: 'bg-[#fff3cc] text-[#966000]',
+  },
+  CONFIRMED: { text: 'Подтверждён', style: 'bg-[#e7f6ec] text-[#13864c]' },
+  FAILED: { text: 'Не подтверждён', style: 'bg-[#fff0ef] text-[#bd291f]' },
+  CANCELLING: { text: 'Отменяем', style: 'bg-[#fff3cc] text-[#966000]' },
+  CANCELLED: { text: 'Отменён', style: 'bg-[#fff0ef] text-[#bd291f]' },
+}
 
 function BookingProgressPage() {
   const navigate = useNavigate()
-  const [booking] = useState(readBooking)
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (!booking) return
-    const update = () => {
-      const time = Date.now()
-      setNow(time)
-      const failedIndex = booking.services.findIndex(
-        (service) => service.id === booking.failedServiceId,
-      )
-      const endStep = failedIndex >= 0 ? failedIndex + 1 : booking.services.length
-      if (time >= booking.startedAt + endStep * STEP_MS)
-        void navigate({
-          to: failedIndex >= 0 ? '/booking/cancelled' : '/booking/success',
-          replace: true,
-        })
+  const orderId = resolveActiveOrderId() ?? ''
+  const stored = readStoredBookingById(orderId)
+
+  const orderQuery = useOrderQuery(orderId, Boolean(orderId), (query) => {
+    const status = query.state.data?.status
+    if (
+      status === 'COMPLETED' ||
+      status === 'CANCELLED' ||
+      status === 'AWAITING_USER_CONFIRMATION'
+    ) {
+      return false
     }
-    update()
-    const timer = window.setInterval(update, 500)
-    return () => window.clearInterval(timer)
-  }, [booking, navigate])
-  if (!booking)
+    return 2000
+  })
+
+  const order = orderQuery.data ?? stored?.order
+  const historyQuery = useOrderHistoryQuery(orderId, Boolean(orderId))
+  const startOrder = useStartOrderMutation(orderId)
+  const confirmPrice = useConfirmPriceMutation(orderId)
+  const rejectPrice = useRejectPriceMutation(orderId)
+  const cancelOrder = useCancelOrderMutation(orderId)
+
+  const shouldStream =
+    Boolean(orderId) && order?.status !== 'COMPLETED' && order?.status !== 'CANCELLED'
+  useOrderEvents(orderId, shouldStream)
+
+  const autoStartedRef = useRef<string | null>(null)
+  const autoCancelledRef = useRef<string | null>(null)
+  const { mutate: triggerStart, isPending: isStartPending } = startOrder
+  const { mutate: triggerCancel, isPending: isCancelPending } = cancelOrder
+
+  useEffect(() => {
+    if (order) updateStoredOrderSnapshot(order)
+  }, [order])
+
+  useEffect(() => {
+    if (!orderId || !order) return
+    if (order.status === 'NEW' && autoStartedRef.current !== orderId && !isStartPending) {
+      autoStartedRef.current = orderId
+      triggerStart()
+    }
+  }, [orderId, order, isStartPending, triggerStart])
+
+  useEffect(() => {
+    if (!orderId || !order) return
+    if (order.status === 'FAILED' && autoCancelledRef.current !== orderId && !isCancelPending) {
+      autoCancelledRef.current = orderId
+      triggerCancel()
+    }
+  }, [orderId, order, isCancelPending, triggerCancel])
+
+  useEffect(() => {
+    if (!order) return
+    if (order.status === 'COMPLETED') {
+      void navigate({ to: '/booking/success', search: { orderId: order.id }, replace: true })
+    } else if (order.status === 'CANCELLED') {
+      void navigate({ to: '/booking/cancelled', search: { orderId: order.id }, replace: true })
+    }
+  }, [order, navigate])
+
+  if (!orderId) {
     return (
-      <section className="py-10">
-        <h1 className="text-2xl font-semibold">Заказ не найден</h1>
-        <p className="mt-2 text-text-secondary">
-          Вернитесь к проверке поездки, чтобы начать оформление.
-        </p>
-        <Link
-          to="/review"
-          className="mt-4 inline-flex rounded-xl bg-accent px-5 py-3 font-semibold"
-        >
-          К проверке поездки
-        </Link>
-      </section>
+      <OrderMissingState
+        title="Заказ не найден"
+        description="Вернитесь к проверке поездки, чтобы начать оформление."
+      />
     )
-  const current = Math.min(
-    Math.floor(Math.max(0, now - booking.startedAt) / STEP_MS),
-    booking.services.length,
+  }
+  if (orderQuery.isLoading && !order) return <OrderLoadingState orderId={orderId} withBackground />
+  if (orderQuery.isError && !order) {
+    return (
+      <OrderErrorState
+        message={orderQuery.error.message}
+        onRetry={() => void orderQuery.refetch()}
+        showTripsLink
+      />
+    )
+  }
+  if (!order) return null
+
+  const steps = order.bookingSteps ?? []
+  const flightCount = steps.filter((s) => s.type === 'FLIGHT').length
+  const confirmedCount = steps.filter((s) => s.status === 'CONFIRMED').length
+  const activeIndex = steps.findIndex(
+    (s) => s.status === 'PROCESSING' || s.status === 'AWAITING_PRICE_CONFIRMATION',
   )
-  const finished = current === booking.services.length
-  const time = (timestamp: number) =>
-    new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(
-      new Date(timestamp),
-    )
-  const badge = (index: number) =>
-    index < current
-      ? { text: 'Подтверждён', style: 'bg-[#e7f6ec] text-[#13864c]' }
-      : index === current
-        ? { text: 'Подтверждаем', style: 'bg-[#fff3cc] text-[#966000]' }
-        : { text: 'Ожидает', style: 'bg-[#f0f1f3] text-text-primary' }
+  const currentStep =
+    activeIndex >= 0 ? activeIndex + 1 : Math.min(confirmedCount + 1, Math.max(steps.length, 1))
+
+  const isAwaitingPrice = order.status === 'AWAITING_USER_CONFIRMATION'
+  const isCancellingOrFailed = order.status === 'CANCELLING' || order.status === 'FAILED'
+  const isFinished = order.status === 'COMPLETED' || order.status === 'CANCELLED'
+
+  const headerTitle = isAwaitingPrice
+    ? 'Подтвердите изменение цены'
+    : isCancellingOrFailed
+      ? 'Отменяем бронирование'
+      : 'Бронируем поездку'
+
+  const progressText = isAwaitingPrice
+    ? 'Требуется подтверждение'
+    : isCancellingOrFailed
+      ? 'Выполняется компенсация услуг'
+      : isFinished
+        ? 'Обработка завершена'
+        : `Шаг ${currentStep} из ${Math.max(steps.length, 1)}`
+
+  const history = historyQuery.data?.length ? historyQuery.data : order.operationHistory
+  const actionError =
+    confirmPrice.error?.message ||
+    rejectPrice.error?.message ||
+    cancelOrder.error?.message ||
+    startOrder.error?.message
+
   return (
     <section className="relative isolate min-h-[calc(100vh-80px)] pt-6 pb-[200px] md:pt-10 md:pb-[240px]">
       <BookingBackground />
       <header className="mt-5 flex items-start gap-4 border-b border-[#e1e4e8] pb-5 md:items-center">
         <div
           aria-hidden="true"
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#fff3c4] text-xl text-[#a36c00]"
+          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-xl ${
+            isCancellingOrFailed ? 'bg-[#fff0ef] text-[#c32d21]' : 'bg-[#fff3c4] text-[#a36c00]'
+          }`}
         >
-          {finished ? (
-            <span className="text-lg">✓</span>
+          {isAwaitingPrice || isCancellingOrFailed ? (
+            <span className="font-semibold">!</span>
           ) : (
             <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#d7b653]/40 border-t-[#a36c00] motion-reduce:animate-none" />
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold md:text-3xl">Бронируем поездку</h1>
+          <h1 className="text-2xl font-semibold md:text-3xl">{headerTitle}</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Заказ № {booking.startedAt.toString().slice(-6)} · {formatPrice(booking.total)}
+            Заказ № {formatOrderCode(order.id)} · {formatPrice(order.totalPrice)}
           </p>
-          <p className="mt-2 text-sm font-semibold md:hidden">
-            {finished
-              ? 'Все услуги подтверждены'
-              : `Шаг ${current + 1} из ${booking.services.length}`}
-          </p>
+          <p className="mt-2 text-sm font-semibold md:hidden">{progressText}</p>
         </div>
-        <p className="hidden shrink-0 text-sm font-semibold md:block">
-          {finished
-            ? 'Все услуги подтверждены'
-            : `Шаг ${current + 1} из ${booking.services.length}`}
-        </p>
+        <p className="hidden shrink-0 text-sm font-semibold md:block">{progressText}</p>
       </header>
-      <div className="mt-4 overflow-hidden rounded-2xl border border-[#e1e4e8] md:grid md:grid-cols-2 md:gap-3 md:overflow-visible md:rounded-none md:border-0">
-        {booking.services.map((service, index) => {
-          const state = badge(index)
-          return (
-            <div
-              key={service.id}
-              className="flex min-h-16 items-start justify-between gap-3 border-b border-[#e1e4e8] bg-white px-4 py-4 last:border-b-0 md:rounded-2xl md:border md:p-5"
+
+      {isAwaitingPrice && (
+        <PriceConfirmationCard
+          order={order}
+          isConfirming={confirmPrice.isPending}
+          isRejecting={rejectPrice.isPending}
+          onConfirm={() => confirmPrice.mutate()}
+          onReject={() => rejectPrice.mutate()}
+        />
+      )}
+
+      {isCancellingOrFailed && (
+        <div
+          role="alert"
+          className="mt-4 rounded-2xl border border-[#f5c2bf] bg-[#fff5f4] p-4 text-sm text-[#8a1f17]"
+        >
+          <p className="font-semibold">
+            {order.status === 'CANCELLING'
+              ? 'Отмена подтверждённых услуг ещё выполняется'
+              : 'Одна из услуг не подтвердилась — отменяем заказ'}
+          </p>
+          <p className="mt-1">
+            {order.userMessage ||
+              order.failureReason ||
+              'Ожидаем подтверждение отмены всех ранее забронированных услуг.'}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={cancelOrder.isPending}
+              onClick={() => cancelOrder.mutate()}
+              className="min-h-10 cursor-pointer rounded-xl bg-accent px-4 text-xs font-semibold text-text-primary hover:brightness-95 disabled:opacity-60"
             >
-              <div className="min-w-0 flex-1">
-                <h2 className="font-semibold">{service.name}</h2>
-                <BookingTripDetails trip={booking.trip} service={service} />
-                <p className="mt-1 hidden text-sm text-text-secondary md:block">
-                  {formatPrice(service.price)}
-                </p>
-              </div>
-              <span
-                className={`shrink-0 rounded-lg px-3 py-2 text-xs font-semibold ${state.style}`}
-              >
-                {state.text}
-              </span>
-            </div>
+              {cancelOrder.isPending ? 'Отменяем…' : 'Повторить отмену'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void orderQuery.refetch()}
+              className="min-h-10 cursor-pointer rounded-xl border border-[#d6b3b0] bg-white px-4 text-xs font-semibold text-[#8a1f17] hover:bg-[#fff0ef]"
+            >
+              Обновить статус
+            </button>
+          </div>
+        </div>
+      )}
+
+      {order.status === 'NEW' && startOrder.isError && (
+        <div
+          role="alert"
+          className="mt-4 rounded-2xl border border-[#f5c2bf] bg-[#fff5f4] p-4 text-sm text-[#8a1f17]"
+        >
+          <p className="font-semibold">Не удалось запустить бронирование</p>
+          <p className="mt-1">{startOrder.error.message}</p>
+          <button
+            type="button"
+            onClick={() => startOrder.mutate()}
+            className="mt-3 min-h-10 cursor-pointer rounded-xl bg-accent px-4 text-xs font-semibold text-text-primary"
+          >
+            Запустить бронирование
+          </button>
+        </div>
+      )}
+
+      {actionError && !startOrder.isError && (
+        <div
+          role="alert"
+          className="mt-4 rounded-2xl border border-[#f5c2bf] bg-[#fff5f4] p-3.5 text-sm text-[#8a1f17]"
+        >
+          {actionError}
+        </div>
+      )}
+
+      <div className="mt-4 overflow-hidden rounded-2xl border border-[#e1e4e8] md:grid md:grid-cols-2 md:gap-3 md:overflow-visible md:rounded-none md:border-0">
+        {steps.map((step) => {
+          const state = STEP_BADGES[step.status] ?? STEP_BADGES.PENDING
+          return (
+            <BookingStepCard
+              key={step.id}
+              step={step}
+              trip={stored?.trip}
+              hasMultipleFlights={flightCount > 1}
+              badgeText={state.text}
+              badgeClassName={state.style}
+              showPriceTransition={step.status === 'AWAITING_PRICE_CONFIRMATION'}
+            />
           )
         })}
       </div>
+
       <div className="mt-4 rounded-2xl bg-[#f3f4f5] p-4 text-sm leading-6 text-text-secondary md:hidden">
         <strong>Можно закрыть страницу</strong>
         <p>
           Поездка сохранится в разделе «Мои поездки». Мы продолжим бронирование и покажем результат.
         </p>
       </div>
-      <div className="mt-4 hidden rounded-2xl border border-[#e1e4e8] p-5 md:block">
-        <h2 className="text-xl font-semibold">История заказа</h2>
-        <ul className="mt-3 space-y-2 text-sm">
-          <li className="flex items-center gap-3">
-            <span className="w-12 shrink-0 text-text-secondary">{time(booking.startedAt)}</span>
-            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#188a52]" /> Заказ
-            создан
-          </li>
-          {booking.services.slice(0, current).map((service, index) => (
-            <li key={service.id} className="flex items-center gap-3">
-              <span className="w-12 shrink-0 text-text-secondary">
-                {time(booking.startedAt + (index + 1) * STEP_MS)}
-              </span>
-              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#188a52]" />
-              {service.name}: подтверждён
-            </li>
-          ))}
-          {!finished && (
-            <li className="flex items-center gap-3">
-              <span className="w-12 shrink-0 text-text-secondary">
-                {time(booking.startedAt + current * STEP_MS)}
-              </span>
-              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#92979f]" />
-              Подтверждаем: {booking.services[current].name}
-            </li>
-          )}
-        </ul>
-      </div>
+
+      <OrderHistoryList history={history} />
     </section>
   )
 }
 export default BookingProgressPage
-import BookingBackground from '@/shared/BookingBackground'
