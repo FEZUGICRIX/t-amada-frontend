@@ -250,4 +250,35 @@ describe('Процесс бронирования', () => {
       })
     })
   })
+  it('не запускает сохранённый заказ, если сервер вернул 404', async () => {
+    const order = makeOrder({ status: 'NEW' })
+    sessionStorage.setItem(
+      'active-order',
+      JSON.stringify({ orderId: order.id, order, startedAt: Date.now() }),
+    )
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(
+        async () => new Response('{"message":"Order not found"}', { status: 404 }),
+      )
+    renderPage()
+    expect(await screen.findByRole('heading', { name: 'Заказ не найден' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'К моим поездкам' })).toHaveAttribute('href', '/trips')
+    expect(screen.queryByText(/Order not found/)).not.toBeInTheDocument()
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  })
+
+  it('повторно загружает заказ после недоступности сервиса', async () => {
+    window.history.replaceState({}, '', '/booking?orderId=' + makeOrder().id)
+    let available = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/history')) return Response.json([])
+      return available ? Response.json(makeOrder()) : new Response('proxy error', { status: 503 })
+    })
+    renderPage()
+    expect(await screen.findByText(/Сервис временно недоступен/)).toBeInTheDocument()
+    available = true
+    fireEvent.click(screen.getByRole('button', { name: 'Попробовать снова' }))
+    expect(await screen.findByText('Бронируем поездку')).toBeInTheDocument()
+  })
 })

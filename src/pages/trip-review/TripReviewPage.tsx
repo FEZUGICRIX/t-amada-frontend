@@ -27,7 +27,8 @@ import {
   getDefaultReturnTime,
   readTransferTrip,
 } from '@/pages/transfer/transferTrip'
-import { ApiError, apiRequest, createRequestId } from '@/shared/api'
+import { orderErrors } from './orderErrors'
+import { apiRequest, createRequestId } from '@/shared/api'
 import { readTripPeriod } from '@/shared/tripPeriodData'
 import {
   FlightPriceRow,
@@ -65,35 +66,15 @@ const TARGET_ROUTES: Record<
 > = {
   passengers: { to: '/passengers', label: 'Заполнить данные пассажиров' },
   flights: { to: '/flights', label: 'Выбрать перелёт' },
-  hotel: { to: '/hotels', label: 'Указать даты отеля' },
+  hotel: { to: '/hotels', label: 'Проверить отель и даты' },
   insurance: { to: '/insurance', label: 'Проверить страховку' },
   transfer: { to: '/transfer', label: 'Проверить трансфер' },
-}
-
-function formatApiErrorDetails(error: ApiError): string[] {
-  const lines: string[] = []
-  if (error.validationErrors) {
-    if (Array.isArray(error.validationErrors)) {
-      for (const item of error.validationErrors) {
-        if (item) lines.push(item)
-      }
-    } else {
-      for (const [field, msg] of Object.entries(error.validationErrors)) {
-        lines.push(`${field}: ${msg}`)
-      }
-    }
-  }
-  if (!lines.length && error.message) {
-    lines.push(error.message)
-  }
-  return lines
 }
 
 function TripReviewPage() {
   const navigate = useNavigate()
   const createOrderMutation = useCreateOrderMutation()
   const [validationIssues, setValidationIssues] = useState<OrderValidationIssue[]>([])
-  const [submitError, setSubmitError] = useState<string[] | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const errorBoxRef = useRef<HTMLDivElement>(null)
   const idempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null)
@@ -149,7 +130,6 @@ function TripReviewPage() {
 
   async function startBooking() {
     if (isSubmitting) return
-    setSubmitError(null)
 
     const built = buildTripOrder()
     if (!built.ok) {
@@ -203,11 +183,7 @@ function TripReviewPage() {
         search: { orderId: created.id },
       })
     } catch (error) {
-      if (error instanceof ApiError) {
-        setSubmitError(formatApiErrorDetails(error))
-      } else {
-        setSubmitError(['Не удалось создать заказ. Попробуйте ещё раз.'])
-      }
+      setValidationIssues(orderErrors(error, built.data.payload))
       focusErrorSummary()
     } finally {
       setIsSubmitting(false)
@@ -217,7 +193,7 @@ function TripReviewPage() {
   const editClass =
     'shrink-0 text-sm font-semibold underline hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2'
   const cardClass = 'rounded-2xl border border-[#e1e4e8] bg-white p-4 md:p-5'
-  const hasErrors = validationIssues.length > 0 || (submitError !== null && submitError.length > 0)
+  const hasErrors = validationIssues.length > 0
 
   return (
     <section className="relative isolate min-h-[calc(100vh-80px)] pt-6 pb-28 md:pt-8 md:pb-10 lg:pt-10">
@@ -257,20 +233,17 @@ function TripReviewPage() {
                   <li key={`${issue.message}-${idx}`} className="flex flex-wrap items-center gap-2">
                     <span>{issue.message}</span>
                     {route && (
-                      <Link to={route.to} className="font-semibold underline hover:text-[#5c120d]">
+                      <Link
+                        to={route.to}
+                        state={{ passengerErrors: issue.fieldErrors }}
+                        className="font-semibold underline hover:text-[#5c120d]"
+                      >
                         {route.label}
                       </Link>
                     )}
                   </li>
                 )
               })}
-            </ul>
-          )}
-          {submitError && submitError.length > 0 && (
-            <ul className="mt-2 space-y-1">
-              {submitError.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
             </ul>
           )}
         </div>

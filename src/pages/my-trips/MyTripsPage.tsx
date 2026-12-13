@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '@/shared/api'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { useOrdersListQuery, type OrderDto } from '@/entities/order'
@@ -76,6 +77,7 @@ function MyTripsPage() {
   })
 
   const ordersListQuery = useOrdersListQuery({ page: 0, size: 20 }, true, (query) => {
+    if (query.state.error) return false
     const hasInFlight = query.state.data?.content.some(
       (o) => o.status === 'NEW' || o.status === 'PROCESSING' || o.status === 'CANCELLING',
     )
@@ -114,7 +116,10 @@ function MyTripsPage() {
           role="alert"
           className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#f5c2bf] bg-[#fff5f4] p-4 text-sm text-[#8a1f17]"
         >
-          <span>Не удалось обновить список заказов с сервера. Показаны сохранённые поездки.</span>
+          <span>
+            Не удалось обновить список заказов. {apiErrorMessage(ordersListQuery.error)} Показаны
+            сохранённые поездки.
+          </span>
           <button
             type="button"
             onClick={() => void ordersListQuery.refetch()}
@@ -136,7 +141,7 @@ function MyTripsPage() {
       ) : showErrorOnly ? (
         <div role="alert" className="mt-5 rounded-2xl border border-[#f5c2bf] bg-[#fff5f4] p-6">
           <h2 className="text-lg font-semibold text-[#8a1f17]">Не удалось загрузить поездки</h2>
-          <p className="mt-1 text-sm text-[#8a1f17]">{ordersListQuery.error.message}</p>
+          <p className="mt-1 text-sm text-[#8a1f17]">{apiErrorMessage(ordersListQuery.error)}</p>
           <button
             type="button"
             onClick={() => void ordersListQuery.refetch()}

@@ -1,4 +1,4 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import {
   emptyPassenger,
@@ -12,6 +12,12 @@ import { readTransferTrip } from '@/pages/transfer/transferTrip'
 import PassengerCard, { type PassengerCategory } from './PassengerCard'
 import PassengerField from './PassengerField'
 import { formatPhone } from './passengerFormatting'
+
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    passengerErrors?: FieldErrors
+  }
+}
 
 function readPassengers(): PassengerCategory[] {
   try {
@@ -65,7 +71,12 @@ function PassengerDetailsPage() {
       return { phone: '', email: '' }
     }
   })
-  const [errors, setErrors] = useState<FieldErrors>({})
+  const initialErrors = useLocation({ select: (location) => location.state.passengerErrors })
+  const [errors, setErrors] = useState<FieldErrors>(initialErrors ?? {})
+  useEffect(() => {
+    const first = Object.keys(initialErrors ?? {})[0]
+    if (first) document.getElementById(first)?.focus()
+  }, [initialErrors])
   useEffect(() => {
     sessionStorage.setItem('passenger-details', JSON.stringify({ passengers, buyer }))
   }, [passengers, buyer])

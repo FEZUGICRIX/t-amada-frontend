@@ -185,7 +185,9 @@ describe('Проверка поездки', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeInTheDocument()
     })
-    expect(screen.getByText(/must be a valid UUID/)).toBeInTheDocument()
+    expect(screen.queryByText(/must be a valid UUID/)).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Проверьте выбранный рейс.')
+    expect(screen.getByRole('alert').querySelector('a')).toHaveAttribute('href', '/flights')
     expect(navigate).not.toHaveBeenCalled()
   })
 

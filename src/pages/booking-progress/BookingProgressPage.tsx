@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '@/shared/api'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import {
@@ -42,6 +43,7 @@ function BookingProgressPage() {
   const stored = readStoredBookingById(orderId)
 
   const orderQuery = useOrderQuery(orderId, Boolean(orderId), (query) => {
+    if (query.state.error) return false
     const status = query.state.data?.status
     if (
       status === 'COMPLETED' ||
@@ -53,7 +55,7 @@ function BookingProgressPage() {
     return 2000
   })
 
-  const order = orderQuery.data ?? stored?.order
+  const order = orderQuery.isError ? undefined : orderQuery.data
   const historyQuery = useOrderHistoryQuery(orderId, Boolean(orderId))
   const startOrder = useStartOrderMutation(orderId)
   const confirmPrice = useConfirmPriceMutation(orderId)
@@ -61,7 +63,7 @@ function BookingProgressPage() {
   const cancelOrder = useCancelOrderMutation(orderId)
 
   const shouldStream =
-    Boolean(orderId) && order?.status !== 'COMPLETED' && order?.status !== 'CANCELLED'
+    Boolean(order) && order?.status !== 'COMPLETED' && order?.status !== 'CANCELLED'
   useOrderEvents(orderId, shouldStream)
 
   const autoStartedRef = useRef<string | null>(null)
@@ -107,14 +109,8 @@ function BookingProgressPage() {
     )
   }
   if (orderQuery.isLoading && !order) return <OrderLoadingState orderId={orderId} withBackground />
-  if (orderQuery.isError && !order) {
-    return (
-      <OrderErrorState
-        message={orderQuery.error.message}
-        onRetry={() => void orderQuery.refetch()}
-        showTripsLink
-      />
-    )
+  if (orderQuery.isError) {
+    return <OrderErrorState error={orderQuery.error} onRetry={() => void orderQuery.refetch()} />
   }
   if (!order) return null
 
@@ -146,11 +142,7 @@ function BookingProgressPage() {
         : `Шаг ${currentStep} из ${Math.max(steps.length, 1)}`
 
   const history = historyQuery.data?.length ? historyQuery.data : order.operationHistory
-  const actionError =
-    confirmPrice.error?.message ||
-    rejectPrice.error?.message ||
-    cancelOrder.error?.message ||
-    startOrder.error?.message
+  const actionError = confirmPrice.error ?? rejectPrice.error ?? cancelOrder.error
 
   return (
     <section className="relative isolate min-h-[calc(100vh-80px)] pt-6 pb-[200px] md:pt-10 md:pb-[240px]">
@@ -199,9 +191,7 @@ function BookingProgressPage() {
               : 'Одна из услуг не подтвердилась — отменяем заказ'}
           </p>
           <p className="mt-1">
-            {order.userMessage ||
-              order.failureReason ||
-              'Ожидаем подтверждение отмены всех ранее забронированных услуг.'}
+            {order.userMessage || 'Ожидаем подтверждение отмены всех ранее забронированных услуг.'}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -229,7 +219,7 @@ function BookingProgressPage() {
           className="mt-4 rounded-2xl border border-[#f5c2bf] bg-[#fff5f4] p-4 text-sm text-[#8a1f17]"
         >
           <p className="font-semibold">Не удалось запустить бронирование</p>
-          <p className="mt-1">{startOrder.error.message}</p>
+          <p className="mt-1">{apiErrorMessage(startOrder.error)}</p>
           <button
             type="button"
             onClick={() => startOrder.mutate()}
@@ -240,12 +230,12 @@ function BookingProgressPage() {
         </div>
       )}
 
-      {actionError && !startOrder.isError && (
+      {actionError && (
         <div
           role="alert"
           className="mt-4 rounded-2xl border border-[#f5c2bf] bg-[#fff5f4] p-3.5 text-sm text-[#8a1f17]"
         >
-          {actionError}
+          {apiErrorMessage(actionError)}
         </div>
       )}
 
@@ -273,7 +263,10 @@ function BookingProgressPage() {
         </p>
       </div>
 
-      <OrderHistoryList history={history} />
+      <OrderHistoryList
+        history={history}
+        onRetry={historyQuery.isError ? () => void historyQuery.refetch() : undefined}
+      />
     </section>
   )
 }

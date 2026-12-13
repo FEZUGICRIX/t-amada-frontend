@@ -77,11 +77,17 @@ async function parseApiError(response: Response): Promise<ApiError> {
   })
 }
 
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
+  )
+}
+
 export function isRetryableApiError(error: unknown): boolean {
   if (error instanceof ApiError) {
-    return error.status >= 500 || error.status === 429
+    return error.status === 0 || error.status === 408 || error.status >= 500 || error.status === 429
   }
-  if (error instanceof DOMException && error.name === 'AbortError') {
+  if (isAbortError(error)) {
     return false
   }
   return true
@@ -170,12 +176,19 @@ export async function apiRequest<TResponse, TBody = unknown>(
     }
   }
 
-  const response = await fetch(buildUrl(path, baseUrl, params), {
-    ...fetchInit,
-    method,
-    headers,
-    body: serializedBody,
-  })
+  const url = buildUrl(path, baseUrl, params)
+  let response: Response
+  try {
+    response = await fetch(url, {
+      ...fetchInit,
+      method,
+      headers,
+      body: serializedBody,
+    })
+  } catch (error) {
+    if (fetchInit.signal?.aborted || isAbortError(error)) throw error
+    throw new ApiError({ status: 0, message: 'Network request failed' })
+  }
 
   if (!response.ok) {
     throw await parseApiError(response)

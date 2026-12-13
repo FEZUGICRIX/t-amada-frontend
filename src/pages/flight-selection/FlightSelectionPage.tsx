@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '@/shared/api'
 import { useEffect, useRef, useState } from 'react'
 import FlightFiltersPanel from './FlightFiltersPanel'
 import FlightList from './FlightList'
@@ -416,7 +417,7 @@ function FlightSelectionPage({ onComplete }: { onComplete?: () => void }) {
               <FlightList flights={[]} selectedFlightId={null} onSelect={selectFlight} isLoading />
             ) : query.isError ? (
               <div role="alert">
-                Не удалось загрузить рейсы.{' '}
+                Не удалось загрузить рейсы. {apiErrorMessage(query.error)}{' '}
                 <button type="button" onClick={() => void query.refetch()}>
                   Повторить
                 </button>
