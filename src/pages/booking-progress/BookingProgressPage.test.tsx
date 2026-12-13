@@ -109,7 +109,7 @@ describe('Процесс бронирования', () => {
     expect(screen.getAllByText('Шаг 2 из 2').length).toBeGreaterThan(0)
   })
 
-  it('показывает блок подтверждения изменения цены и отправляет confirm-price / reject-price', async () => {
+  it('показывает изменение цены в карточке отеля и отправляет confirm-price', async () => {
     window.history.replaceState({}, '', '/booking?orderId=0199f000-0000-7000-8000-000000000111')
 
     const awaitingOrder = makeOrder({
@@ -164,10 +164,13 @@ describe('Процесс бронирования', () => {
         screen.getByRole('heading', { name: 'Подтвердите изменение цены' }),
       ).toBeInTheDocument()
     })
-    expect(screen.getAllByText('7 000 ₽').length).toBeGreaterThan(0)
+    const hotel = screen.getByRole('article', { name: 'Отель' })
+    expect(hotel.querySelector('del')).toHaveTextContent('5 000 ₽')
+    expect(hotel.querySelector('strong')).toHaveTextContent('7 000 ₽')
+    expect(hotel).toContainElement(screen.getByRole('button', { name: 'Принять цену' }))
     expect(screen.getByText('19 127,30 ₽')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Подтвердить и продолжить' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Принять цену' }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
@@ -280,5 +283,70 @@ describe('Процесс бронирования', () => {
     available = true
     fireEvent.click(screen.getByRole('button', { name: 'Попробовать снова' }))
     expect(await screen.findByText('Бронируем поездку')).toBeInTheDocument()
+  })
+  it('показывает новую цену билета без previousPrice и отправляет отказ для заказа', async () => {
+    const order = makeOrder({ status: 'AWAITING_USER_CONFIRMATION' })
+    order.bookingSteps[0] = {
+      ...order.bookingSteps[0],
+      status: 'AWAITING_PRICE_CONFIRMATION',
+      proposedPrice: 13333,
+    }
+    window.history.replaceState({}, '', '/booking?orderId=' + order.id)
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/history')) return Response.json([])
+      if (init?.method === 'POST') order.status = 'CANCELLED'
+      return Response.json(order)
+    })
+    renderPage()
+    const ticket = await screen.findByRole('article', { name: 'Авиабилет' })
+    expect(ticket.querySelector('del')).toHaveTextContent('12 000 ₽')
+    expect(ticket.querySelector('strong')).toHaveTextContent('13 333 ₽')
+    const reject = screen.getByRole('button', { name: 'Отменить заказ' })
+    expect(ticket).toContainElement(reject)
+    fireEvent.click(reject)
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/v1/orders/' + order.id + '/reject-price',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    )
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ to: '/booking/cancelled' })),
+    )
+  })
+
+  it('отправляет одно решение для нескольких изменений', async () => {
+    const order = makeOrder({ status: 'AWAITING_USER_CONFIRMATION' })
+    order.bookingSteps = order.bookingSteps.map((s) => ({
+      ...s,
+      status: 'AWAITING_PRICE_CONFIRMATION',
+      proposedPrice: s.price + 500,
+    }))
+    window.history.replaceState({}, '', '/booking?orderId=' + order.id)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      Response.json(String(input).endsWith('/history') ? [] : order),
+    )
+    renderPage()
+    expect(await screen.findByText(/ко всем изменённым ценам/)).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Принять цену' })).toHaveLength(1)
+  })
+  it.each(['INSURANCE', 'TRANSFER'] as const)('не предлагает менять цену для %s', async (type) => {
+    const order = makeOrder({ status: 'AWAITING_USER_CONFIRMATION' })
+    order.bookingSteps = [
+      {
+        ...order.bookingSteps[0],
+        type,
+        status: 'AWAITING_PRICE_CONFIRMATION',
+        proposedPrice: 20000,
+      },
+    ]
+    window.history.replaceState({}, '', '/booking?orderId=' + order.id)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      Response.json(String(input).endsWith('/history') ? [] : order),
+    )
+    renderPage()
+    await screen.findByRole('article')
+    expect(screen.queryByRole('button', { name: 'Принять цену' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Отменить заказ' })).toBeNull()
   })
 })

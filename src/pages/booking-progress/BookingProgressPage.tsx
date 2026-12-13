@@ -22,7 +22,7 @@ import {
 import { BookingStepCard } from './BookingStepCard'
 import { OrderHistoryList } from './OrderHistoryList'
 import { OrderErrorState, OrderLoadingState, OrderMissingState } from './OrderLoadState'
-import { PriceConfirmationCard } from './PriceConfirmationCard'
+import { PriceDecision } from './PriceDecision'
 
 const STEP_BADGES: Record<BookingStatus, { text: string; style: string }> = {
   PENDING: { text: 'Ожидает', style: 'bg-[#f0f1f3] text-text-primary' },
@@ -45,14 +45,8 @@ function BookingProgressPage() {
   const orderQuery = useOrderQuery(orderId, Boolean(orderId), (query) => {
     if (query.state.error) return false
     const status = query.state.data?.status
-    if (
-      status === 'COMPLETED' ||
-      status === 'CANCELLED' ||
-      status === 'AWAITING_USER_CONFIRMATION'
-    ) {
-      return false
-    }
-    return 2000
+    if (status === 'COMPLETED' || status === 'CANCELLED') return false
+    return status === 'AWAITING_USER_CONFIRMATION' ? 10000 : 2000
   })
 
   const order = orderQuery.isError ? undefined : orderQuery.data
@@ -124,6 +118,30 @@ function BookingProgressPage() {
     activeIndex >= 0 ? activeIndex + 1 : Math.min(confirmedCount + 1, Math.max(steps.length, 1))
 
   const isAwaitingPrice = order.status === 'AWAITING_USER_CONFIRMATION'
+  const pendingPrices = steps.filter((step) => step.status === 'AWAITING_PRICE_CONFIRMATION')
+  const canDecide =
+    isAwaitingPrice &&
+    pendingPrices.length > 0 &&
+    pendingPrices.every(
+      (step) =>
+        (step.type === 'FLIGHT' || step.type === 'HOTEL') &&
+        step.proposedPrice != null &&
+        Number.isFinite(step.proposedPrice),
+    )
+  const decision = canDecide ? (
+    <PriceDecision
+      isConfirming={confirmPrice.isPending}
+      isRejecting={rejectPrice.isPending}
+      onConfirm={() => {
+        rejectPrice.reset()
+        confirmPrice.mutate()
+      }}
+      onReject={() => {
+        confirmPrice.reset()
+        rejectPrice.mutate()
+      }}
+    />
+  ) : null
   const isCancellingOrFailed = order.status === 'CANCELLING' || order.status === 'FAILED'
   const isFinished = order.status === 'COMPLETED' || order.status === 'CANCELLED'
 
@@ -142,7 +160,9 @@ function BookingProgressPage() {
         : `Шаг ${currentStep} из ${Math.max(steps.length, 1)}`
 
   const history = historyQuery.data?.length ? historyQuery.data : order.operationHistory
-  const actionError = confirmPrice.error ?? rejectPrice.error ?? cancelOrder.error
+  const actionError = isAwaitingPrice
+    ? (confirmPrice.error ?? rejectPrice.error)
+    : cancelOrder.error
 
   return (
     <section className="relative isolate min-h-[calc(100vh-80px)] pt-6 pb-[200px] md:pt-10 md:pb-[240px]">
@@ -163,21 +183,31 @@ function BookingProgressPage() {
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-semibold md:text-3xl">{headerTitle}</h1>
           <p className="mt-1 text-sm text-text-secondary">
-            Заказ № {formatOrderCode(order.id)} · {formatPrice(order.totalPrice)}
+            Заказ № {formatOrderCode(order.id)} ·{' '}
+            {canDecide && order.proposedTotalPrice != null ? (
+              <>
+                <del className="whitespace-nowrap">{formatPrice(order.totalPrice)}</del>{' '}
+                <strong className="whitespace-nowrap text-text-primary">
+                  {formatPrice(order.proposedTotalPrice)}
+                </strong>{' '}
+                со сбором
+              </>
+            ) : (
+              formatPrice(order.totalPrice)
+            )}
           </p>
           <p className="mt-2 text-sm font-semibold md:hidden">{progressText}</p>
         </div>
         <p className="hidden shrink-0 text-sm font-semibold md:block">{progressText}</p>
       </header>
 
-      {isAwaitingPrice && (
-        <PriceConfirmationCard
-          order={order}
-          isConfirming={confirmPrice.isPending}
-          isRejecting={rejectPrice.isPending}
-          onConfirm={() => confirmPrice.mutate()}
-          onReject={() => rejectPrice.mutate()}
-        />
+      {isAwaitingPrice && !canDecide && (
+        <div role="status" className="mt-4 text-sm">
+          Ожидаем данные о новой цене.{' '}
+          <button type="button" className="underline" onClick={() => void orderQuery.refetch()}>
+            Обновить статус
+          </button>
+        </div>
       )}
 
       {isCancellingOrFailed && (
@@ -250,18 +280,30 @@ function BookingProgressPage() {
               hasMultipleFlights={flightCount > 1}
               badgeText={state.text}
               badgeClassName={state.style}
-              showPriceTransition={step.status === 'AWAITING_PRICE_CONFIRMATION'}
-            />
+              showPriceTransition={canDecide && step.status === 'AWAITING_PRICE_CONFIRMATION'}
+            >
+              {pendingPrices.length === 1 && pendingPrices[0].id === step.id && decision}
+            </BookingStepCard>
           )
         })}
       </div>
 
-      <div className="mt-4 rounded-2xl bg-[#f3f4f5] p-4 text-sm leading-6 text-text-secondary md:hidden">
-        <strong>Можно закрыть страницу</strong>
-        <p>
-          Поездка сохранится в разделе «Мои поездки». Мы продолжим бронирование и покажем результат.
-        </p>
-      </div>
+      {canDecide && pendingPrices.length > 1 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm">Решение применяется ко всем изменённым ценам.</p>
+          {decision}
+        </div>
+      )}
+
+      {!isAwaitingPrice && (
+        <div className="mt-4 rounded-2xl bg-[#f3f4f5] p-4 text-sm leading-6 text-text-secondary md:hidden">
+          <strong>Можно закрыть страницу</strong>
+          <p>
+            Поездка сохранится в разделе «Мои поездки». Мы продолжим бронирование и покажем
+            результат.
+          </p>
+        </div>
+      )}
 
       <OrderHistoryList
         history={history}

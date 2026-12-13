@@ -179,39 +179,30 @@ export function useStartOrderMutation(orderId: string) {
   })
 }
 
-export function useConfirmPriceMutation(orderId: string) {
-  return useOptimisticOrderMutation(orderId, {
+// The orchestrator decides the status of every pending step in one request.
+function usePriceDecision(orderId: string, action: 'confirm-price' | 'reject-price') {
+  const client = useQueryClient()
+  return useMutation({
     mutationFn: () =>
-      apiRequest<OrderDto>(`/api/v1/orders/${encodeURIComponent(orderId)}/confirm-price`, {
+      apiRequest<OrderDto>('/api/v1/orders/' + encodeURIComponent(orderId) + '/' + action, {
         method: 'POST',
-        params: { async: true },
+        params: action === 'confirm-price' ? { async: true } : undefined,
       }),
-    applyOptimistic: (order) => ({
-      ...order,
-      status: 'PROCESSING',
-      bookingSteps: order.bookingSteps.map((step) =>
-        step.status === 'AWAITING_PRICE_CONFIRMATION'
-          ? {
-              ...step,
-              status: 'CONFIRMED',
-              price: step.proposedPrice ?? step.price,
-              proposedPrice: null,
-              previousPrice: null,
-            }
-          : step,
-      ),
-    }),
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: orderKeys.detail(orderId) }),
+        client.invalidateQueries({ queryKey: orderKeys.lists() }),
+      ])
+    },
   })
 }
 
+export function useConfirmPriceMutation(orderId: string) {
+  return usePriceDecision(orderId, 'confirm-price')
+}
+
 export function useRejectPriceMutation(orderId: string) {
-  return useOptimisticOrderMutation(orderId, {
-    mutationFn: () =>
-      apiRequest<OrderDto>(`/api/v1/orders/${encodeURIComponent(orderId)}/reject-price`, {
-        method: 'POST',
-      }),
-    applyOptimistic: (order) => ({ ...order, status: 'CANCELLING' }),
-  })
+  return usePriceDecision(orderId, 'reject-price')
 }
 
 export function useReplaceHotelMutation(orderId: string) {
