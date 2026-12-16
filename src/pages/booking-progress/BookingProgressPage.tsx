@@ -154,7 +154,7 @@ function BookingProgressPage() {
   const progressText = isAwaitingPrice
     ? 'Требуется подтверждение'
     : isCancellingOrFailed
-      ? 'Выполняется компенсация услуг'
+      ? 'Обновляем статусы услуг'
       : isFinished
         ? 'Обработка завершена'
         : `Шаг ${currentStep} из ${Math.max(steps.length, 1)}`
@@ -212,30 +212,24 @@ function BookingProgressPage() {
 
       {isCancellingOrFailed && (
         <div
-          role="alert"
-          className="mt-4 rounded-2xl border border-[#f5c2bf] bg-[#fff5f4] p-4 text-sm text-[#8a1f17]"
+          role="status"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#f5f6f7] p-4 text-sm"
         >
-          <p className="font-semibold">
-            {order.status === 'CANCELLING'
-              ? 'Отмена подтверждённых услуг ещё выполняется'
-              : 'Одна из услуг не подтвердилась — отменяем заказ'}
-          </p>
-          <p className="mt-1">
-            {order.userMessage || 'Ожидаем подтверждение отмены всех ранее забронированных услуг.'}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={cancelOrder.isPending}
-              onClick={() => cancelOrder.mutate()}
-              className="min-h-10 cursor-pointer rounded-xl bg-accent px-4 text-xs font-semibold text-text-primary hover:brightness-95 disabled:opacity-60"
-            >
-              {cancelOrder.isPending ? 'Отменяем…' : 'Повторить отмену'}
-            </button>
+          <p>Проверяем, какие услуги удалось отменить. Статусы обновятся автоматически.</p>
+          <div className="flex flex-wrap gap-2">
+            {cancelOrder.isError && (
+              <button
+                type="button"
+                onClick={() => cancelOrder.mutate()}
+                className="min-h-10 cursor-pointer rounded-xl bg-accent px-4 text-sm font-semibold"
+              >
+                Повторить отмену
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void orderQuery.refetch()}
-              className="min-h-10 cursor-pointer rounded-xl border border-[#d6b3b0] bg-white px-4 text-xs font-semibold text-[#8a1f17] hover:bg-[#fff0ef]"
+              className="min-h-10 cursor-pointer rounded-xl border border-[#cfd3d8] bg-white px-4 text-sm font-semibold hover:bg-[#f5f6f7]"
             >
               Обновить статус
             </button>
@@ -278,6 +272,7 @@ function BookingProgressPage() {
               step={step}
               trip={stored?.trip}
               hasMultipleFlights={flightCount > 1}
+              failureMessage={order.userMessage}
               badgeText={state.text}
               badgeClassName={state.style}
               showPriceTransition={canDecide && step.status === 'AWAITING_PRICE_CONFIRMATION'}
@@ -295,7 +290,7 @@ function BookingProgressPage() {
         </div>
       )}
 
-      {!isAwaitingPrice && (
+      {!isAwaitingPrice && !isCancellingOrFailed && (
         <div className="mt-4 rounded-2xl bg-[#f3f4f5] p-4 text-sm leading-6 text-text-secondary md:hidden">
           <strong>Можно закрыть страницу</strong>
           <p>

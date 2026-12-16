@@ -9,7 +9,7 @@ import {
   resolveActiveOrderId,
   updateStoredOrderSnapshot,
 } from '@/pages/booking-progress/bookingData'
-import { BookingStepCard } from '@/pages/booking-progress/BookingStepCard'
+import { BookingResultSteps } from '@/pages/booking-progress/BookingResultSteps'
 import { OrderHistoryList } from '@/pages/booking-progress/OrderHistoryList'
 import {
   OrderErrorState,
@@ -87,7 +87,8 @@ function BookingSuccessPage() {
   }
 
   const steps = order.bookingSteps ?? []
-  const flightCount = steps.filter((s) => s.type === 'FLIGHT').length
+  const confirmed = steps.filter((s) => s.status === 'CONFIRMED').length
+  const allReady = confirmed === steps.length
   const history = historyQuery.data?.length ? historyQuery.data : order.operationHistory
 
   return (
@@ -96,30 +97,32 @@ function BookingSuccessPage() {
       <header className="flex items-start gap-4 border-b border-[#e1e4e8] pb-6 sm:items-center">
         <div
           aria-hidden="true"
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#e7f6ec] text-2xl font-semibold text-[#13864c]"
+          className={
+            'flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-2xl font-semibold ' +
+            (allReady ? 'bg-[#e7f6ec] text-[#13864c]' : 'bg-[#fff3cc] text-[#805600]')
+          }
         >
-          ✓
+          {allReady ? '✓' : '!'}
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold sm:text-3xl">Поездка забронирована</h1>
+          <h1 className="text-2xl font-semibold sm:text-3xl">
+            {allReady
+              ? 'Поездка забронирована'
+              : confirmed
+                ? 'Поездка забронирована частично'
+                : 'Бронирование не подтверждено'}
+          </h1>
           <p className="mt-1 text-sm text-text-secondary">
             Заказ № {formatOrderCode(order.id)} · {formatPrice(order.totalPrice)}
           </p>
         </div>
-        <p className="hidden shrink-0 text-sm font-semibold sm:block">Все услуги готовы</p>
+        <p className="hidden shrink-0 text-sm font-semibold sm:block">
+          {allReady
+            ? 'Все услуги готовы'
+            : 'Подтверждено услуг: ' + confirmed + ' из ' + steps.length}
+        </p>
       </header>
-      <div className="mt-4 overflow-hidden rounded-2xl border border-[#e1e4e8] md:grid md:grid-cols-2 md:gap-3 md:overflow-visible md:rounded-none md:border-0">
-        {steps.map((step) => (
-          <BookingStepCard
-            key={step.id}
-            step={step}
-            trip={stored?.trip}
-            hasMultipleFlights={flightCount > 1}
-            badgeText="Готово"
-            badgeClassName="bg-[#e7f6ec] text-[#13864c]"
-          />
-        ))}
-      </div>
+      <BookingResultSteps order={order} trip={stored?.trip} />
       <OrderHistoryList
         history={history}
         onRetry={historyQuery.isError ? () => void historyQuery.refetch() : undefined}

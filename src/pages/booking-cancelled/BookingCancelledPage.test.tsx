@@ -97,6 +97,27 @@ describe('Отмена бронирования', () => {
     expect(screen.getByRole('link', { name: 'Собрать заново' })).toHaveAttribute('href', '/')
   })
 
+  it('различает отказ отеля, подтверждённый билет и неоформленную страховку', async () => {
+    const order = makeOrder()
+    order.bookingSteps[0].status = 'CONFIRMED'
+    order.bookingSteps[1].userMessage = 'На выбранные даты нет свободных номеров.'
+    window.history.replaceState({}, '', '/booking/cancelled?orderId=' + order.id)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      Response.json(String(input).endsWith('/history') ? [] : order),
+    )
+    renderPage()
+    const hotel = await screen.findByRole('article', { name: 'Отель' })
+    expect(screen.getAllByRole('article').map((card) => card.getAttribute('aria-label'))).toEqual([
+      'Авиабилет',
+      'Отель',
+      'Страховка',
+    ])
+    expect(hotel).toHaveTextContent('На выбранные даты нет свободных номеров.')
+    expect(screen.getByRole('article', { name: 'Авиабилет' })).toHaveTextContent('Подтверждён')
+    expect(screen.getByRole('article', { name: 'Страховка' })).toHaveTextContent('Не оформлена')
+    expect(screen.queryByText('Выбрать другой отель')).not.toBeInTheDocument()
+  })
+
   it('показывает отказ первой услуги без утверждений об оплате', async () => {
     window.history.replaceState(
       {},
