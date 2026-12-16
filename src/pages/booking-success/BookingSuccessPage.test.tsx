@@ -74,6 +74,23 @@ describe('Успешное бронирование', () => {
     vi.restoreAllMocks()
   })
 
+  it('не показывает полный успех при отказе авиакомпании', async () => {
+    const order = makeOrder()
+    order.bookingSteps[0].status = 'FAILED'
+    order.bookingSteps[0].userMessage = 'На рейсе не осталось мест.'
+    window.history.replaceState({}, '', '/booking/success?orderId=' + order.id)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      Response.json(String(input).endsWith('/history') ? [] : order),
+    )
+    renderPage()
+    expect(await screen.findByText('Поездка забронирована частично')).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Авиабилет' })).toHaveTextContent(
+      'На рейсе не осталось мест.',
+    )
+    expect(screen.getByRole('article', { name: 'Страховка' })).toHaveTextContent('Готово')
+    expect(screen.queryByText('Все услуги готовы')).toBeNull()
+  })
+
   it('показывает только выбранные услуги и итог после завершения', async () => {
     window.history.replaceState(
       {},
