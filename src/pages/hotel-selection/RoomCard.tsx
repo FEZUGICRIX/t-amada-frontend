@@ -1,3 +1,4 @@
+import { optimizedImageUrl } from './imageUrl'
 import CardPrice from '@/shared/CardPrice'
 import type { Room } from './rooms'
 
@@ -21,10 +22,10 @@ function RoomCard({
       className={`flex min-w-0 flex-col gap-4 rounded-xl border bg-white p-4 hover:shadow-sm sm:flex-row ${quantity ? 'border-2 border-text-primary' : 'cursor-pointer border-[#e1e4e8]'}`}
     >
       <img
-        src={
-          room.imageUrl ??
-          'https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=480&q=75'
-        }
+        src={optimizedImageUrl(
+          room.imageUrl ?? 'https://images.unsplash.com/photo-1631049307264-da0ec9d70304',
+          640,
+        )}
         alt={room.imageUrl ? `Фотография номера ${room.name}` : 'Пример номера'}
         loading="lazy"
         className="h-36 w-full shrink-0 rounded-lg bg-[#f2f3f4] object-cover sm:h-28 sm:w-40"
