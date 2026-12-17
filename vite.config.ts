@@ -9,11 +9,11 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api/v1/flight': 'http://localhost:3001',
-      '/api/v1/hotel': 'http://localhost:3002',
-      '/api/v1/insurance': 'http://localhost:3003',
-      '/api/v1/transfer': 'http://localhost:3004',
-      '/api/v1/orders': 'http://localhost:8080',
+      '/api/v1/flight': 'http://' + (process.env.API_HOST || 'localhost') + ':3001',
+      '/api/v1/hotel': 'http://' + (process.env.API_HOST || 'localhost') + ':3002',
+      '/api/v1/insurance': 'http://' + (process.env.API_HOST || 'localhost') + ':3003',
+      '/api/v1/transfer': 'http://' + (process.env.API_HOST || 'localhost') + ':3004',
+      '/api/v1/orders': 'http://' + (process.env.API_HOST || 'localhost') + ':8080',
     },
   },
   test: {
