@@ -38,7 +38,7 @@ function TripSearchPage() {
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-1/2 -z-10 w-screen -translate-x-1/2 bg-[linear-gradient(to_bottom,white_0%,rgba(255,255,255,0.93)_18%,rgba(255,255,255,0.5)_50%,rgba(255,255,255,0.04)_100%),url('/trip-landscape.png')] bg-cover bg-bottom bg-no-repeat"
+          className="pointer-events-none absolute inset-y-0 left-1/2 -z-10 w-screen -translate-x-1/2 bg-[linear-gradient(to_bottom,white_0%,rgba(255,255,255,0.93)_18%,rgba(255,255,255,0.5)_50%,rgba(255,255,255,0.04)_100%),url('/trip-landscape.webp')] bg-cover bg-bottom bg-no-repeat"
         />
         <svg
           aria-hidden="true"

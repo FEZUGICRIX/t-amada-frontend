@@ -1,3 +1,4 @@
+import { optimizedImageUrl } from './imageUrl'
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import type { Hotel } from './hotels'
@@ -81,7 +82,7 @@ function HotelDetailsDialog({
         </div>
         {hotel.image && (
           <img
-            src={hotel.image}
+            src={optimizedImageUrl(hotel.image, 1200)}
             alt={`Фотография отеля ${hotel.name}`}
             className="mt-5 h-48 w-full rounded-xl bg-[#f2f3f4] object-cover sm:h-56"
           />

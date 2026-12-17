@@ -1,3 +1,4 @@
+import { optimizedImageUrl } from './imageUrl'
 import type { Hotel } from './hotels'
 import CardPrice from '@/shared/CardPrice'
 
@@ -24,7 +25,7 @@ function HotelCard({
       >
         {hotel.image && (
           <img
-            src={hotel.image}
+            src={optimizedImageUrl(hotel.image, 640)}
             alt={`Фотография отеля ${hotel.name}`}
             loading="lazy"
             className="h-36 w-full shrink-0 rounded-lg bg-[#f2f3f4] object-cover @min-[650px]:h-28 @min-[650px]:w-40"
